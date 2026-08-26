@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true
+  },
+  "include": ["src"],
+  // *.check.ts files are standalone Node scripts (run with
+  // `node --experimental-strip-types`), not part of the browser bundle
+  // — they import node: builtins and use explicit .ts specifiers, both
+  // of which this app config rightly rejects.
+  "exclude": ["src/**/*.check.ts"]
+}

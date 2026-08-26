@@ -1,0 +1,1210 @@
+// ==========================================
+// Parang Ops — Prisma Schema
+// Database: PostgreSQL
+// ==========================================
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum StockStatus {
+  IN_STOCK
+  LOW_STOCK
+  EXPIRED
+}
+
+/// Which unit Trigger Level (`lowStockThreshold`) is expressed/edited
+/// in — the Add New Stock modal lets the user pick either one by
+/// clicking the unit label itself (not a dropdown), per an explicit
+/// follow-up request. BASE = `satuan`/`weightPerPackUnit` (the
+/// fine-grained unit, e.g. "gram"); PURCHASE = `planningUnit` (e.g.
+/// "pack"). Switching converts the stored number using `weightPerPack`
+/// as the ratio, so the real-world threshold quantity never silently
+/// changes just because its *display* unit did.
+enum LowStockThresholdUnit {
+  BASE
+  PURCHASE
+}
+
+enum IngredientCategory {
+  RAW
+  PREP
+}
+
+enum PrepLogStatus {
+  DRAFT
+  TERVERIFIKASI
+}
+
+/// Where a transaction row came from. MANUAL = typed in via the Add
+/// Manual Transaction modal. POS_WEBHOOK = pushed live by the Majoo
+/// webhook (Stage C). POS_MANUAL_SYNC = pulled in by a "Manual Sync"
+/// reconciliation pass against the Majoo REST API (Stage C).
+enum TransactionSource {
+  MANUAL
+  POS_WEBHOOK
+  POS_MANUAL_SYNC
+}
+
+/// What kind of inventory-altering event this is. Only SALE carries
+/// real revenue; the other three exist purely to explain *why*
+/// ingredients left inventory without a corresponding sale.
+enum TransactionCategory {
+  SALE
+  CALIBRATION
+  INTERNAL
+  WASTE
+}
+
+enum PaymentMethod {
+  QRIS
+  CASH
+  EDC
+  TRANSFER
+}
+
+/// Which product segment a menu item belongs to, for the "New Net
+/// Income" donut breakdown on the Sales Log dashboard.
+enum MenuSegment {
+  ESPRESSO_BASED
+  NON_COFFEE
+  PASTRY_FOOD
+}
+
+/// Which COGS Ratio donut slice a raw ingredient's cost falls under
+/// (the third slice, "Waste & Calibration Loss", comes from
+/// transaction category instead — see analyticsController.ts).
+enum RawIngredientCostGroup {
+  COFFEE_DAIRY
+  SYRUPS_INGREDIENTS
+}
+
+/// A recipe ingredient (in a Menu or a Transaction's cost snapshot) or
+/// a Preparation Log input can draw from either "finished" stock
+/// pool — this tags which one. A RawIngredient itself is never a
+/// direct recipe/prep-log source anymore: it must first become a
+/// PackedStock (Repacked Stock) or feed into a PreparedIngredient
+/// (Prep Log output) before anything downstream can consume it. Prisma
+/// doesn't support true polymorphic relations, so MenuIngredient and
+/// TransactionIngredient each carry two nullable FKs
+/// (packedStockId / preparedIngredientId) and this field says which
+/// one is actually populated for a given row.
+enum IngredientSourceType {
+  PACKED
+  PREPARED
+}
+
+/// 4-tier stock health for a PreparedIngredient card on the merged
+/// Preparation Log page (replaces the plain 3-tier StockStatus for
+/// this pool specifically). See stockStatus.ts (derivePrepStockHealth)
+/// for the thresholds, relative to lowStockThreshold.
+enum PrepStockHealth {
+  HEALTHY
+  MONITORING
+  LOW_STOCK
+  CRITICAL
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+}
+
+/// The fixed role schema from the "Add New Staff" spec, grouped into
+/// 6 operational categories (grouping is presentation-only — see
+/// frontend/src/types/staff.ts POSITION_GROUPS).
+enum StaffPosition {
+  CEO
+  COO
+  ACCOUNTING
+  PURCHASING
+  MANAGER_OPERATIONAL
+  SPV
+  SOCIAL_MEDIA_SPECIALIST
+  HEAD_INVENTORY
+  EVENT_COORDINATOR
+  HEAD_BARISTA
+  BARISTA
+  HEAD_PARKING
+  PARKING
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+/// The cafe's 4 canonical shift windows, used both to label an
+/// attendance session and (when a staff member has no schedule entry
+/// for that day) as the fallback for classifying which shift a
+/// clock-in falls into. See backend/src/utils/attendance.ts.
+enum ShiftType {
+  MORNING // 06:00–15:00
+  MID_1   // 09:00–18:00
+  MID_2   // 12:00–20:00
+  NIGHT   // 15:00–00:00
+}
+
+enum AttendanceStatus {
+  ON_TIME
+  LATE
+}
+
+/// A raw ingredient's stok/hargaBeli can only change through one of
+/// these two recorded event types — never a free-form edit. Mirrors
+/// the principle already used for PreparedIngredient (stock only
+/// moves via a real Prep Log batch, never a direct edit).
+enum StockEventType {
+  PURCHASE
+  ADJUSTMENT
+}
+
+/// Shared by InventoryCategory and ProductCategory. The Category List
+/// spec's own "Recommended Improvements" section suggests dropping
+/// this in favor of a pure delete-blocked-by-relations rule — but the
+/// reference modals explicitly show a Status dropdown/badge, so it's
+/// implemented as specified; removing it later is a one-field change
+/// if that recommendation is ever adopted.
+enum CategoryStatus {
+  ACTIVE
+  INACTIVE
+}
+
+// Two different numbers live on this model and must never be
+// conflated — a real bug in an earlier pass of this feature let
+// Stock List's planning quantity silently become Stock Purchase's
+// actual on-hand quantity:
+//
+//  - `stockPlanned` / `pricePerUnit`: the Stock List *plan* — what
+//    quantity you intend to have on hand this month, and a reference
+//    price for budgeting (Total Value = stockPlanned × pricePerUnit).
+//    Freely editable any time via PUT, since revising a plan isn't a
+//    real stock movement.
+//  - `stok` / `hargaBeli`: the Stock Purchase *actual* — real quantity
+//    physically on hand and its running weighted-average cost basis.
+//    These start at 0/null when an ingredient is first added to Stock
+//    List (nothing has actually been bought yet) and can ONLY change
+//    through a recorded RawIngredientStockEvent (a PURCHASE — New
+//    Purchase/Unplanned Purchase/Record Purchase — or an explicit
+//    ADJUSTMENT), never a direct edit. `hargaBeli` functions as a cost
+//    basis for the *current* `stok` (same shape as
+//    PreparedIngredient.totalCostBasis) rather than "the price of one
+//    unit" — unitCostOf() derives the actual per-unit price as
+//    hargaBeli / stok, and a PURCHASE event adds to both fields
+//    together, so that division keeps meaning a running
+//    weighted-average unit cost as purchases accumulate at different
+//    prices. See utils/rawIngredientStock.ts.
+//
+// Stock List's own table/summary reads stockPlanned/pricePerUnit.
+// Stock Purchase's cards, badges (In/Low/Out of Stock), and Stock
+// Status Overview all read stok/hargaBeli — Stock List only supplies
+// the Supplier/Item lookup data those flows pick from, never the
+// quantity itself.
+model RawIngredient {
+  id             String             @id @default(uuid())
+  namaBahan      String             @map("nama_bahan")
+  brand          String?
+  kategori       IngredientCategory @default(RAW)
+  /// Free-form top-level grouping shown as "Category" on the Stock
+  /// List table (e.g. "Coffee", "Dairy", "Packaging", "Syrup &
+  /// Sauces") — user-managed via a dropdown-plus-add-new control on
+  /// the Add New Stock form, same pattern as PreparationLog.category.
+  /// Distinct from `kategori` (a legacy RAW/PREP marker, effectively
+  /// always RAW now that PreparedIngredient is its own pool — kept
+  /// only for backward compatibility, no longer surfaced in the UI)
+  /// and from `costGroup` (a fixed 2-value enum that only drives the
+  /// Sales Log COGS Ratio donut).
+  stockCategory  String?            @map("stock_category")
+  subKategori    String?            @map("sub_kategori") // e.g. "Roasted Beans", "Sweetener" — shown as "Sub-Category"
+  /// Optional link into the new Category List master data
+  /// (InventoryCategory) — additive and nullable, so every existing
+  /// row keeps working unchanged. Distinct from `stockCategory` above
+  /// (a free string): this is a real FK an item can be tagged with
+  /// from Category List's Detail modal / a future Stock List field,
+  /// and is what "Total Items" on Category List counts live. Existing
+  /// filters/taxonomy on `stockCategory` are untouched.
+  inventoryCategory   InventoryCategory? @relation(fields: [inventoryCategoryId], references: [id], onDelete: Restrict)
+  inventoryCategoryId String?            @map("inventory_category_id")
+  costGroup      RawIngredientCostGroup @default(SYRUPS_INGREDIENTS) @map("cost_group") // drives the COGS Ratio donut breakdown
+  satuan         String             // e.g. "kg", "L", "ml", "ctn" — the WEIGHT/VOLUME unit: always what Actual Stock (`stok`), Repacked Stock, Prep Log, and Product recipes are denominated in, regardless of `planningUnit` below
+  /// Overrides the unit Stock Planned/Trigger Level/Price-per-Unit are
+  /// shown and stored in — null means "same as satuan" (the normal
+  /// case). Set to "pack" by the "Buying by pack instead?" toggle on
+  /// Add New Stock: planning in whole packs ("I need 5 packs this
+  /// month") is often more natural than the base weight unit, but
+  /// Actual Stock still has to stay gram-accurate for recipes/costing
+  /// to work, so this deliberately does NOT touch `satuan` itself —
+  /// only these three planning-side fields.
+  planningUnit   String?            @map("planning_unit")
+  /// The physical size of one pack, e.g. 250 — paired with
+  /// `weightPerPackUnit` (e.g. "gram"), set alongside `planningUnit`
+  /// by the same "Buying by pack instead?" toggle. This IS the stored
+  /// conversion factor back to `satuan` (e.g. "1 pack = 250 gram") —
+  /// what lets `comparableLowStockThreshold` (utils/stockStatus.ts)
+  /// convert a pack-denominated Trigger Level into a real, comparable
+  /// threshold against `stok`, whenever `weightPerPackUnit` matches
+  /// `satuan` exactly. Both null when `planningUnit` is null.
+  weightPerPack     Float?          @map("weight_per_pack")
+  /// The unit `weightPerPack` itself is measured in (e.g. "gram",
+  /// "mL", "L") — independently selectable from `satuan`, though the
+  /// conversion above can only be applied automatically when the two
+  /// happen to match; a mismatched unit (e.g. "kg" here vs "gram" on
+  /// satuan) is stored as entered but can't be auto-converted without
+  /// a general unit-conversion table this app doesn't have.
+  weightPerPackUnit String?         @map("weight_per_pack_unit")
+  stockPlanned   Float              @default(0) @map("stock_planned") // Stock List's monthly target, in `planningUnit ?? satuan` — NOT actual on-hand stock
+  pricePerUnit   Int?               @map("price_per_unit") // Rp per `planningUnit ?? satuan` — Stock List's reference/budget price, NOT the actual cost basis
+  stok           Float              @default(0) // actual on-hand quantity, ALWAYS in `satuan` — only moves via a real PURCHASE/ADJUSTMENT event
+  lowStockThreshold Float           @default(2) @map("low_stock_threshold") // in `planningUnit ?? satuan`, same as stockPlanned
+  /// Which unit the number above is currently expressed in — see the
+  /// enum's own comment. Defaults to PURCHASE, matching this field's
+  /// pre-existing behavior (denominated in planningUnit whenever one
+  /// was set).
+  lowStockThresholdUnit LowStockThresholdUnit @default(PURCHASE) @map("low_stock_threshold_unit")
+  hargaBeli      Int?               @map("harga_beli") // Rp cost basis of current `stok` — see model comment
+  tanggalBeli    DateTime?          @map("tanggal_beli") // date of the most recent PURCHASE event
+  dibeliOleh     String?            @map("dibeli_oleh") // who recorded the most recent PURCHASE event
+  supplier       String?            // most recent supplier — set on create or by a Purchase
+  supplierContact String?           @map("supplier_contact")
+  tanggalExpired DateTime?          @map("tanggal_expired")
+  status         StockStatus        @default(IN_STOCK)
+  imageUrl       String?            @map("image_url")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  purchaseItems   PurchaseItem[]
+  packedStocks    PackedStock[]
+  stockEvents     RawIngredientStockEvent[]
+  /// The NEW normalized Supplier module's link table — deliberately
+  /// separate from `supplier`/`supplierContact` above (free strings
+  /// set from a Purchase/at creation time). A stock item can be
+  /// linked to any number of real Supplier records via this relation;
+  /// see SupplierInventory's own comment.
+  supplierLinks   SupplierInventory[]
+  /// Master Data › Repacked Items definitions cut from this item —
+  /// see the RepackedItem model's own comment.
+  repackedItems   RepackedItem[]
+
+  @@map("raw_ingredients")
+}
+
+// One row per PURCHASE or ADJUSTMENT event — the *only* legitimate
+// way `RawIngredient.stok`/`hargaBeli` change outside of automatic
+// consumption (Prep Log / a sale). An immutable audit trail, like
+// Transaction and AttendanceLog: no PUT/DELETE route for this model.
+//
+//  - PURCHASE: quantityDelta and costDelta are both positive — a new
+//    batch arriving. Both are added directly onto stok/hargaBeli.
+//  - ADJUSTMENT: an explicit manual correction (e.g. a stock count
+//    found a discrepancy). quantityDelta can be positive or negative;
+//    costDelta is derived automatically as (current unit cost ×
+//    quantityDelta) — there's no independently-known price for a
+//    "found" or "missing" quantity, so it's valued at whatever the
+//    ingredient's current weighted-average cost already is, keeping
+//    that average unchanged by the adjustment itself.
+model RawIngredientStockEvent {
+  id              String         @id @default(uuid())
+  rawIngredient   RawIngredient  @relation(fields: [rawIngredientId], references: [id], onDelete: Cascade)
+  rawIngredientId String         @map("raw_ingredient_id")
+  type            StockEventType
+  quantityDelta   Float          @map("quantity_delta") // + purchase or positive correction, - negative correction
+  costDelta       Int            @default(0) @map("cost_delta") // Rp added to (or removed from) the cost basis
+  note            String?        // supplier info for a purchase, or the reason for an adjustment
+  recordedBy      String         @map("recorded_by")
+  createdAt       DateTime       @default(now()) @map("created_at")
+
+  @@map("raw_ingredient_stock_events")
+}
+
+// The second half of the dual-source framework: stock produced by a
+// PreparationLog batch, held in its own pool entirely separate from
+// RawIngredient (previously this was faked by matching a PrepLog's
+// output name against an existing RawIngredient — that's gone now).
+//
+// This is also now the card entity shown on the merged Preparation
+// Log page: `category`, `assignedStaff`, `imageUrl`, and
+// `lastLoggedAt` are a snapshot of its *most recent* PreparationLog,
+// re-synced every time a new batch is logged against it (see
+// prepLogController.ts) — "all the information on the card is
+// derived from the New Prep Log popup."
+//
+// Costing uses perpetual weighted-average: `totalCostBasis` is the
+// Rp value of raw-ingredient cost currently embodied in `stok`.
+// Producing a batch adds (raw ingredient cost consumed) to both
+// stok and totalCostBasis; consuming it (a sale, waste, etc.)
+// removes stok and a proportional share of totalCostBasis, keeping
+// unitCost = totalCostBasis / stok stable between batches. See
+// backend/src/utils/recipeCost.ts (preparedUnitCostOf).
+model PreparedIngredient {
+  id                String                 @id @default(uuid())
+  name              String                 // e.g. "Simple Syrup (House Blend)", "Cold Brew Concentrate"
+  /// The Master Data › Prep Items recipe this stock pool belongs to.
+  /// One pool per recipe (@unique) — every Prep Log batch of that
+  /// recipe tops up the same pool, which is what the Preparation Log
+  /// cards show. Nullable only for pools created before Prep Items
+  /// existed, or by the standalone "create prepared ingredient"
+  /// endpoint.
+  prepItem          PrepItem?              @relation(fields: [prepItemId], references: [id])
+  prepItemId        String?                @unique @map("prep_item_id")
+  /// Synced from the most recent log's primary (first) input
+  /// PackedStock's own source RawIngredient — no longer free-typed in
+  /// the New Prep Log modal, per "Category / Sub-Category derived from
+  /// the stock list data." Mirrors RawIngredient's stockCategory naming.
+  stockCategory     String?                @map("stock_category")
+  subKategori       String?                @map("sub_kategori")
+  satuan            String                 // output unit, e.g. "L", "ml", "kg"
+  stok              Float                  @default(0)
+  lowStockThreshold Float                  @default(2) @map("low_stock_threshold") // the "low stock trigger", editable on the card
+  totalCostBasis    Int                    @default(0) @map("total_cost_basis") // Rp value currently embodied in `stok`
+  /// Expected output-per-base-input-unit, e.g. 1.0 for a 1:1 syrup,
+  /// 0.85 for cold brew concentrate (absorption loss). Reference/
+  /// default only — the actual output per batch is still whatever the
+  /// person measures in the Prep Log form, since real yield varies.
+  yieldRatio        Float                  @default(1)
+  costGroup         RawIngredientCostGroup @default(SYRUPS_INGREDIENTS) @map("cost_group")
+  assignedStaff      String                @default("") @map("assigned_staff") // synced from the most recent log
+  lastLoggedAt       DateTime?             @map("last_logged_at") // synced from the most recent log's createdAt
+  tanggalExpired    DateTime?              @map("tanggal_expired")
+  status            PrepStockHealth        @default(HEALTHY)
+  imageUrl          String?                @map("image_url")
+  createdAt         DateTime               @default(now()) @map("created_at")
+  updatedAt         DateTime               @updatedAt @map("updated_at")
+
+  prepLogs                PreparationLog[]
+  menuIngredients          MenuIngredient[]
+  transactionIngredients   TransactionIngredient[]
+
+  @@map("prepared_ingredients")
+}
+
+// A saved menu/recipe from the "Recipe Management" tab. Cost fields
+// (totalCogs, margin, costPercentage) are snapshotted on every
+// create/update from MenuIngredient rows, mirroring how RawIngredient
+// snapshots `status` instead of deriving it on every read.
+/// "Buying by pack" style choice for the Product page's Waste Buffer —
+/// PERCENTAGE means wasteBufferValue is a % of ingredient cost (e.g.
+/// 5 = 5%); FIXED means it's a flat Rp amount added on top regardless
+/// of ingredient cost. Null wasteBufferMode means no buffer at all.
+enum WasteBufferMode {
+  PERCENTAGE
+  FIXED
+}
+
+model Menu {
+  id             String   @id @default(uuid())
+  menuName       String   @map("menu_name")
+  /// The SKU this product is known by in Majoo — the single source of
+  /// truth linking Sales Log rows back to Product Master. Unique
+  /// because a SalesImportRow resolves its product by matching this
+  /// exact value (never by name, which can differ from Majoo's or be
+  /// renamed later); two products sharing a SKU would make that match
+  /// ambiguous. Nullable — a product that is never sold through Majoo
+  /// simply has none, and Postgres allows any number of NULLs under a
+  /// unique index.
+  majooSku       String?  @unique @map("majoo_sku")
+  segment        MenuSegment @default(ESPRESSO_BASED) // drives the "New Net Income" donut breakdown
+  /// Optional link into the new Category List master data
+  /// (ProductCategory) — additive/nullable, independent of `segment`
+  /// above (which stays untouched, still driving the Sales Log
+  /// donuts). Set via the New/Edit Product modal's optional "Product
+  /// Category" dropdown; what "Total Products" on Category List
+  /// counts live.
+  productCategory   ProductCategory? @relation(fields: [productCategoryId], references: [id], onDelete: Restrict)
+  productCategoryId String?          @map("product_category_id")
+  sellingPrice   Int      @map("selling_price") // Rp
+  /// A manual safety-net buffer on top of the live ingredient cost —
+  /// e.g. "+5% for spillage/failed shots" or a flat "+Rp 500 for
+  /// wasted milk". This is intentionally separate from the Sales
+  /// Log's own WASTE transaction category (real, event-by-event waste
+  /// as it actually happens) — this is a planning-side estimate baked
+  /// into every sale of this product, shown as its own line in
+  /// Profitability Analysis (never silently folded into ingredient
+  /// cost) so it stays auditable. See menuController.ts's
+  /// serializeMenu for how it's applied: totalCogs =
+  /// ingredientCost + wasteBufferAmount.
+  wasteBufferMode  WasteBufferMode? @map("waste_buffer_mode")
+  wasteBufferValue Float?           @map("waste_buffer_value")
+  totalCogs      Int      @default(0) @map("total_cogs")
+  margin         Int      @default(0)
+  costPercentage Float    @default(0) @map("cost_percentage")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  ingredients MenuIngredient[]
+  transactions Transaction[]
+
+  @@map("menus")
+}
+
+// Join row between a Menu and one recipe ingredient — which can be
+// EITHER a PackedStock (e.g. a repacked bag of Fresh Milk) OR a
+// PreparedIngredient (e.g. Vanilla Espresso Base), per the dual-source
+// framework. `sourceType` says which of the two nullable FKs below is
+// populated; exactly one always is. `quantity` is in the source's own
+// unit (a PackedStock's `weightUnit`, or a PreparedIngredient's
+// `satuan`) — NOT a pack count — so a recipe still reads naturally
+// ("30 mL of Milk"), while stock deduction converts that into a
+// fractional-pack amount against PackedStock.stok (see
+// transactionStock.ts). `costAtUse` is a snapshot taken at save time
+// (from the ingredient's current unit cost, whichever pool it's from)
+// so a menu's historical COGS doesn't silently drift if the
+// underlying ingredient's price changes later.
+model MenuIngredient {
+  id                   String                @id @default(uuid())
+  menu                 Menu                  @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  menuId               String                @map("menu_id")
+  sourceType           IngredientSourceType  @map("source_type")
+  packedStock          PackedStock?          @relation(fields: [packedStockId], references: [id])
+  packedStockId        String?               @map("packed_stock_id")
+  preparedIngredient   PreparedIngredient?   @relation(fields: [preparedIngredientId], references: [id])
+  preparedIngredientId String?               @map("prepared_ingredient_id")
+  quantity             Float                 // amount used, in the source ingredient's own unit
+  costAtUse            Int                   @map("cost_at_use") // unit cost * quantity, snapshotted
+
+  @@map("menu_ingredients")
+}
+
+// A "Preparation Log" entry: one production batch, implementing two
+// rules from the inventory spec:
+//  - The Deduction Rule: saving a batch irreversibly deducts each
+//    input PackedStock's pack count by the quantity consumed. Inputs
+//    are Repacked Stock only — a raw ingredient must be repacked
+//    before it can feed a Prep Log batch (it was already deducted
+//    from RawIngredient.stok once, at repack time, so this never
+//    double-counts against the raw ingredient).
+//  - The Yield Conversion Rule: the batch's output credits a
+//    PreparedIngredient's stock AND cost basis (weighted-average
+//    costing). `preparedIngredientId` is required; `outputName` is a
+//    snapshot for display resilience if that PreparedIngredient is
+//    ever renamed. Total output quantity is still a manual measurement
+//    (real yield varies batch to batch) — PreparedIngredient.yieldRatio
+//    is only a reference default shown in the form, not enforced.
+//
+//    `onDelete: Cascade` here: deleting a PreparedIngredient card (see
+//    "Delete" on the merged Preparation Log page) removes its log
+//    history too, since a log's only purpose is explaining how that
+//    card's stock got there. This does NOT reverse the packed stock
+//    those logs already consumed — that consumption already happened
+//    in reality. MenuIngredient/TransactionIngredient still use the
+//    default Restrict relation, so a PreparedIngredient in use by a
+//    recipe or already sold can't be deleted out from under them.
+model PreparationLog {
+  id                   String              @id @default(uuid())
+  preparedIngredient   PreparedIngredient  @relation(fields: [preparedIngredientId], references: [id], onDelete: Cascade)
+  preparedIngredientId String              @map("prepared_ingredient_id")
+  /// Which Master Data › Prep Items recipe this batch was made from —
+  /// what the Prep Item Details modal's history table reads. Nullable:
+  /// the New Prep Log modal doesn't ask for it yet, so only batches
+  /// logged after that's wired up will have it set.
+  prepItem             PrepItem?           @relation(fields: [prepItemId], references: [id])
+  prepItemId           String?             @map("prep_item_id")
+  outputName           String              @map("output_name") // snapshot of PreparedIngredient.name at log time
+  /// Snapshot of the primary (first) input PackedStock's source
+  /// RawIngredient's own stockCategory/subKategori at log time — no
+  /// longer free-typed, per "derived from the stock list data."
+  stockCategory        String?             @map("stock_category")
+  subKategori          String?             @map("sub_kategori")
+  imageUrl             String?             @map("image_url")
+  totalOutputQuantity  Float               @map("total_output_quantity")
+  outputUnit           String              @map("output_unit")
+  assignedStaff        String              @map("assigned_staff")
+  status               PrepLogStatus       @default(TERVERIFIKASI)
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
+
+  ingredients PreparationLogIngredient[]
+
+  @@map("preparation_logs")
+}
+
+// Join row between a PreparationLog and a PackedStock (Repacked Stock)
+// consumed as an input. `quantity` is a PACK COUNT (can be fractional,
+// e.g. 1.5 packs) — deliberately not the pack's own weight unit, per
+// "the Input Quantity is automatically set as Pack": a prep batch is a
+// bulk production step where someone grabs whole (or half) packs off
+// the shelf, unlike a menu recipe's fine-grained per-serving
+// measurement. `costAtUse` is a cost snapshot taken at the moment this
+// input was consumed (quantity × weightPerPack × the source raw
+// ingredient's current unit cost) — the same pattern as
+// TransactionIngredient.costAtUse, so a repacked item's usage history
+// shows real cost traceability, not just quantity.
+model PreparationLogIngredient {
+  id           String         @id @default(uuid())
+  log          PreparationLog @relation(fields: [logId], references: [id], onDelete: Cascade)
+  logId        String         @map("log_id")
+  packedStock   PackedStock   @relation(fields: [packedStockId], references: [id])
+  packedStockId String        @map("packed_stock_id")
+  quantity     Float          // packs consumed
+  costAtUse    Int            @default(0) @map("cost_at_use")
+
+  @@map("preparation_log_ingredients")
+}
+
+// A single row in the Sales Log's audit trail: one inventory-altering
+// event, tied to a Menu item and its recipe. This is intentionally a
+// create-only, never-edited-or-deleted ledger ("a transparent,
+// unalterable log for daily store verification") — there's no PUT or
+// DELETE route for it, unlike every other resource in this app.
+//
+// Only `category = SALE` carries real revenue; CALIBRATION, INTERNAL,
+// and WASTE always record revenueAmount = 0 but still consume
+// ingredients and record their cost via cogsAmount, so the COGS ratio
+// and loss reporting stay accurate even when no sale happened.
+model Transaction {
+  id                 String              @id @default(uuid())
+  orderId            String              @unique @map("order_id") // e.g. "#ORD-20261127-0142"
+  externalInvoiceId  String?             @unique @map("external_invoice_id") // Majoo invoice number; used for Stage C dedup, null for manual entries
+  source             TransactionSource   @default(MANUAL)
+  category           TransactionCategory
+  menu               Menu?               @relation(fields: [menuId], references: [id], onDelete: SetNull)
+  menuId             String?             @map("menu_id")
+  menuName           String              @map("menu_name") // snapshot at transaction time, survives menu deletion
+  quantity           Int
+  revenueAmount      Int                 @default(0) @map("revenue_amount") // Rp; 0 for non-SALE categories
+  cogsAmount         Int                 @default(0) @map("cogs_amount")    // Rp; sum of this transaction's TransactionIngredient.costAtUse rows (live ingredient prices, not menu.totalCogs)
+  paymentMethod      PaymentMethod?      @map("payment_method") // set only for SALE
+  notes              String?
+  stockLowFlag       Boolean             @default(false) @map("stock_low_flag") // true if this transaction pushed any consumed ingredient into LOW_STOCK/EXPIRED
+  createdAt          DateTime            @default(now()) @map("created_at")
+
+  ingredients TransactionIngredient[]
+
+  @@map("transactions")
+}
+
+// Per-ingredient cost snapshot for a transaction, taken at the moment
+// it's recorded from whichever pool it's from — PackedStock or
+// PreparedIngredient — using that ingredient's *current* price, not
+// the menu's possibly-stale totalCogs. Mirrors MenuIngredient's dual
+// FK / sourceType shape. This is what lets the Sales Log dashboard's
+// COGS Ratio breakdown be computed accurately, and is exactly how a
+// sale reaches through a packed or prepared ingredient down to
+// decrement its stock: see backend/src/utils/transactionStock.ts.
+//
+// `packedStock` uses `onDelete: SetNull` (packedStockId is nullable
+// already) — a past sale's own cost snapshot (costAtUse/quantity/
+// costGroup are all captured right here) shouldn't disappear, or
+// block the pack from ever being deleted, just because the pack it
+// was sold from is gone later. Same precedent as Transaction.menu.
+model TransactionIngredient {
+  id                   String                 @id @default(uuid())
+  transaction          Transaction            @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  transactionId        String                 @map("transaction_id")
+  sourceType           IngredientSourceType   @map("source_type")
+  packedStock          PackedStock?           @relation(fields: [packedStockId], references: [id], onDelete: SetNull)
+  packedStockId        String?                @map("packed_stock_id")
+  preparedIngredient   PreparedIngredient?    @relation(fields: [preparedIngredientId], references: [id])
+  preparedIngredientId String?                @map("prepared_ingredient_id")
+  quantity             Float                  @default(0) // amount consumed (MenuIngredient.quantity × Transaction.quantity), for usage-history traceability
+  costGroup            RawIngredientCostGroup @map("cost_group")
+  costAtUse            Int                    @map("cost_at_use") // this ingredient's share of the transaction's cogsAmount
+
+  @@map("transaction_ingredients")
+}
+
+// Stands in for "the Majoo POS system's own transaction record" —
+// deliberately NOT linked to our Transaction table by anything other
+// than invoiceNumber, since a real external POS wouldn't share our
+// foreign keys either. Every simulated order gets one of these
+// regardless of whether its webhook "succeeded"; Manual Sync
+// reconciles against this table exactly the way it would query the
+// real Majoo REST API. See backend/src/controllers/posController.ts.
+model MockPosOrder {
+  id                  String        @id @default(uuid())
+  invoiceNumber       String        @unique @map("invoice_number") // e.g. "INV/MJO/20260711/4821"
+  menuId              String        @map("menu_id")
+  menuName            String        @map("menu_name") // snapshot, no FK — an external system wouldn't reference our ids
+  quantity            Int
+  paymentMethod       PaymentMethod @map("payment_method")
+  revenueAmount       Int           @map("revenue_amount")
+  deliveredViaWebhook Boolean       @default(false) @map("delivered_via_webhook") // simulates whether the webhook reached us live
+  createdAt           DateTime      @default(now()) @map("created_at")
+
+  @@map("mock_pos_orders")
+}
+
+// A staff member on the roster. Photo and PIN are both required at
+// creation (per the spec's "strictly required" photo/name/nickname,
+// plus a PIN since check-in/out can't function without one — see
+// README's Team & Attendance section for why PIN storage is
+// simplified here). There's intentionally no PUT/DELETE route: the
+// spec only describes creating and viewing staff, never editing or
+// removing them.
+model Staff {
+  id             String         @id @default(uuid())
+  fullName       String         @map("full_name")
+  nickname       String
+  position       StaffPosition
+  employmentType EmploymentType @map("employment_type")
+  photoUrl       String         @map("photo_url") // data URL (prototype) — see imageUrl note on RawIngredient
+  /// 4-digit PIN; plain string in this prototype, see README security
+  /// note. Used both to confirm an already-selected identity when
+  /// clocking in/out (attendanceController's verifyStaffPin) AND as
+  /// the app-wide unlock PIN (authController's verifyPin) — the same
+  /// PIN serves both purposes, per explicit direction to keep this
+  /// simple rather than maintaining a second PIN field.
+  pin            String
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  schedules      StaffSchedule[]
+  attendanceLogs AttendanceLog[]
+
+  @@map("staff")
+}
+
+// One row per working day in a staff member's "Flexible Schedule" —
+// toggling a day on in the Add Staff form creates one of these; there
+// can be zero, one, or many per staff member.
+model StaffSchedule {
+  id        String    @id @default(uuid())
+  staff     Staff     @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  staffId   String    @map("staff_id")
+  day       DayOfWeek
+  startTime String    @map("start_time") // "HH:MM", 24h
+  endTime   String    @map("end_time")
+
+  @@map("staff_schedules")
+}
+
+// One row per check-in → (eventual) check-out session. Explicitly an
+// "immutable registry" per the spec — no PUT/DELETE route exists for
+// this model, mirroring Transaction's create-only design.
+// `status`/`lateMinutes`/`shift` are all computed once at check-in
+// time (see backend/src/utils/attendance.ts) by comparing the actual
+// clock-in against the staff's scheduled start time for that day of
+// week, and are never recalculated afterward.
+model AttendanceLog {
+  id           String            @id @default(uuid())
+  staff        Staff             @relation(fields: [staffId], references: [id])
+  staffId      String            @map("staff_id")
+  staffName    String            @map("staff_name") // snapshot (nickname) at log time
+  shift        ShiftType
+  clockIn      DateTime          @map("clock_in")
+  clockOut     DateTime?         @map("clock_out")
+  totalMinutes Int?              @map("total_minutes") // set on check-out
+  status       AttendanceStatus
+  lateMinutes  Int               @default(0) @map("late_minutes")
+  createdAt    DateTime          @default(now()) @map("created_at")
+
+  @@map("attendance_logs")
+}
+
+// A purchase event covering one or more items from one supplier on
+// one date — the header record behind both "New Purchase" (existing
+// items) and "Unplanned Purchase" (items created inline). Each line
+// item still goes through the exact same applyPurchase() mechanic as
+// the single-item "Record Purchase" flow on the ingredient detail
+// view (same weighted-average stok/hargaBeli update, same
+// RawIngredientStockEvent audit row) — this model only adds a shared
+// header so a multi-item purchase is browsable/auditable as one
+// transaction instead of N disconnected events.
+model Purchase {
+  id          String   @id @default(uuid())
+  supplier    String
+  purchasedBy String   @map("purchased_by")
+  purchasedAt DateTime @map("purchased_at")
+  totalPrice  Int      @default(0) @map("total_price") // Rp; sum of item lines, snapshotted at save time
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  items PurchaseItem[]
+
+  @@map("purchases")
+}
+
+model PurchaseItem {
+  id              String        @id @default(uuid())
+  purchase        Purchase      @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  purchaseId      String        @map("purchase_id")
+  rawIngredient   RawIngredient @relation(fields: [rawIngredientId], references: [id])
+  rawIngredientId String        @map("raw_ingredient_id")
+  quantity        Float
+  pricePerUnit    Int           @map("price_per_unit") // Rp
+
+  @@map("purchase_items")
+}
+
+// The "Repacked Stock" page: a raw ingredient divided into named,
+// fixed-weight packs (e.g. a 25kg sack of beans repacked into 50x
+// 500g bags for the bar).
+//
+// This is now one of the two valid "finished stock" pools a recipe or
+// a Prep Log batch can actually draw from (the other being
+// PreparedIngredient) — a RawIngredient is never used directly by
+// either anymore; it must be repacked first. Preparation Log consumes
+// PackedStock by whole/fractional PACK COUNT (see
+// PreparationLogIngredient); MenuIngredient/TransactionIngredient
+// consume it by physical weight/volume in `weightUnit`, which is
+// converted to a fractional-pack amount against `stok` at the moment
+// of sale (see transactionStock.ts) — that's why `stok` is a Float
+// rather than a whole pack count.
+//
+// Creating a batch deducts `qty * weightPerPack` from the source
+// RawIngredient's `stok` once, at creation (weightUnit must match the
+// source's own `satuan`, so the deduction is unambiguous). Deleting a
+// single batch (the per-card "Delete" action) restores whatever's
+// still on hand (stok * weightPerPack) back onto the source ingredient
+// — the same "reverse the effect" precedent as deleting a single
+// PreparationLog entry — but packs already consumed by a Prep Log
+// batch or a sale are gone in reality and can't be un-consumed. A
+// PackedStock already referenced by a PreparationLogIngredient or a
+// MenuIngredient can't be deleted this way (the default Restrict
+// relation) until that usage is removed first.
+//
+// Stock List's "Reset" button is the one exception to that: it wipes
+// every PackedStock unconditionally, but detaches (rather than
+// blocks) any Product recipe line or Prep Log input line that
+// referenced one first — see resetStockData in
+// ingredientController.ts for why that's scoped to Reset specifically
+// and not the per-card delete above.
+model PackedStock {
+  id                 String        @id @default(uuid())
+  stockCode          String        @unique @map("stock_code") // cosmetic id, e.g. "BKU-KOP-001" — see utils/packedStockCode.ts
+  /// The Master Data › Repacked Items definition this run produced.
+  /// Every field below that used to be typed by hand (packName,
+  /// sourceIngredient, weightPerPack, weightUnit) is now DERIVED from
+  /// it server-side — they're still stored rather than read live
+  /// because they're a historical record of what was actually cut
+  /// that day, and editing the definition later must not silently
+  /// rewrite past runs (same "snapshot, don't recompute" rule as
+  /// costPerPack below). Nullable only for rows created before
+  /// Repacked Items existed.
+  repackedItem       RepackedItem? @relation(fields: [repackedItemId], references: [id])
+  repackedItemId     String?       @map("repacked_item_id")
+  sourceIngredient   RawIngredient @relation(fields: [sourceIngredientId], references: [id])
+  sourceIngredientId String        @map("source_ingredient_id")
+  packName           String        @map("pack_name")
+  weightPerPack      Float         @map("weight_per_pack")
+  weightUnit         String        @map("weight_unit") // must match sourceIngredient.satuan at creation time
+  stok               Float         @default(0) // packs currently on hand — fractional once recipes start consuming by weight/volume
+  /// How many packs this run PRODUCED, frozen at creation. `stok`
+  /// above is the live remainder and drops as recipes/prep logs
+  /// consume packs, so it can't answer "what did we make that day" —
+  /// which is exactly what the Repacking History table on a Repacked
+  /// Item's detail view reports. Null for rows created before this
+  /// field existed (their original quantity wasn't recorded).
+  qtyProduced        Float?        @map("qty_produced")
+  /// Rp cost of ONE pack, snapshotted from the source ingredient's own
+  /// weighted-average unit cost (hargaBeli / stok) AT THE MOMENT this
+  /// batch was created. This is what lets creating a batch correctly
+  /// deduct from the source's `hargaBeli` (not just its `stok`) so
+  /// `hargaBeli` keeps accurately representing "cost basis of CURRENT
+  /// stok" — previously only `stok` was deducted, silently inflating
+  /// the source's Avg Cost/Unit every time something was repacked
+  /// (same total cost ÷ a shrinking denominator). It's also what lets
+  /// deleting a batch later restore exactly the fraction still on
+  /// hand (`stok` × `costPerPack`) back onto the source, regardless of
+  /// how the source's price has drifted since — the same
+  /// "snapshot the cost, don't recompute it later" pattern as
+  /// `costAtUse` elsewhere in this app (MenuIngredient,
+  /// TransactionIngredient, PreparationLogIngredient). Null only for
+  /// rows created before this field existed, or if the source had no
+  /// cost basis yet at packing time.
+  costPerPack        Int?          @map("cost_per_pack")
+  packedBy           String        @map("packed_by")
+  packedAt           DateTime      @map("packed_at")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  menuIngredients           MenuIngredient[]
+  preparationLogIngredients PreparationLogIngredient[]
+  transactionIngredients    TransactionIngredient[]
+
+  @@map("packed_stocks")
+}
+
+// ==========================================
+// Repacked Items — Master Data module
+// ==========================================
+// The DEFINITION of a repack ("Coffee Beans (200 g)": cut this Stock
+// List item into packs of this size), as opposed to PackedStock above,
+// which records an actual repacking RUN of one of these definitions
+// (20 packs made on Oct 24 by Sarah). The two were previously the same
+// thing — every Repacked Stock entry re-typed its own pack name, source
+// and pack size — which meant no stable identity for "the 200g bean
+// pack" across runs, and therefore no per-item repacking history.
+//
+// Deliberately owns NO inventory data of its own: Inventory Type,
+// Category and the Base Unit that `packSize` is measured in are always
+// read live through `sourceIngredient` (→ InventoryCategory / satuan),
+// never copied onto this row. Same rule the Suppliers module already
+// follows — see SupplierInventory's own comment.
+
+/// Master Data › Repacked Items. `packSize` is always expressed in
+/// sourceIngredient.satuan (its Base Unit), which is what the Add
+/// Repacked Items modal shows next to the field and what Repacked
+/// Stock later deducts from the source's `stok`.
+model RepackedItem {
+  id                 String         @id @default(uuid())
+  name               String
+  sourceIngredient   RawIngredient  @relation(fields: [sourceIngredientId], references: [id], onDelete: Restrict)
+  sourceIngredientId String         @map("source_ingredient_id")
+  packSize           Float          @map("pack_size")
+  status             CategoryStatus @default(ACTIVE)
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+
+  /// Every actual repacking run of this definition — the Repacking
+  /// History table on the detail view. The FK itself is SetNull
+  /// (Prisma's only option for an optional relation), so the "a
+  /// definition with real runs behind it can't just vanish" rule is
+  /// enforced explicitly in deleteRepackedItem instead of by the
+  /// database — otherwise deleting one would silently orphan its
+  /// history rather than refusing. Deactivate it instead.
+  packedStocks PackedStock[]
+  prepItemUses PrepItemIngredient[]
+
+  // The same source item can be repacked at several sizes ("200 g"
+  // and "500 g" bags of the same beans), and the same pack name can
+  // legitimately exist for two different sources — but not twice for
+  // the same source.
+  @@unique([sourceIngredientId, name])
+  @@map("repacked_items")
+}
+
+// ==========================================
+// Prep Items — Master Data module
+// ==========================================
+// Same definition-vs-run split as Repacked Items above: PrepItem is
+// the RECIPE for a prep batch ("Vanilla Syrup = these repacked items"),
+// PreparationLog is an actual batch made from it.
+
+/// Category List's third tab. Groups PrepItems the way ProductCategory
+/// groups Menus — deliberately its own table rather than reusing
+/// ProductCategory, since prep and product taxonomies are unrelated.
+model PrepCategory {
+  id          String         @id @default(uuid())
+  name        String         @unique
+  description String?
+  status      CategoryStatus @default(ACTIVE)
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  prepItems PrepItem[]
+
+  @@map("prep_categories")
+}
+
+/// Master Data › Prep Items. Output quantity and base unit are NOT
+/// stored: they're the sum of the linked RepackedItems' pack sizes and
+/// the first one's base unit, derived on read (see prepController's
+/// serializePrepItem). Storing them would just be a copy that goes
+/// stale the moment a repacked item's pack size is edited.
+model PrepItem {
+  id             String         @id @default(uuid())
+  name           String
+  prepCategory   PrepCategory   @relation(fields: [prepCategoryId], references: [id], onDelete: Restrict)
+  prepCategoryId String         @map("prep_category_id")
+  status         CategoryStatus @default(ACTIVE)
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  ingredients PrepItemIngredient[]
+  prepLogs    PreparationLog[]
+  /// The stock pool every batch of this recipe accumulates into — see
+  /// PreparedIngredient.prepItemId.
+  prepStock   PreparedIngredient?
+
+  @@unique([prepCategoryId, name])
+  @@map("prep_items")
+}
+
+/// Pure join row — a prep item's ingredient list. No quantity column:
+/// one line means "one pack of this repacked item", and that pack's
+/// own size is the quantity (same rule the Add Prep Items modal shows,
+/// which has no per-ingredient qty field).
+model PrepItemIngredient {
+  id             String       @id @default(uuid())
+  prepItem       PrepItem     @relation(fields: [prepItemId], references: [id], onDelete: Cascade)
+  prepItemId     String       @map("prep_item_id")
+  repackedItem   RepackedItem @relation(fields: [repackedItemId], references: [id], onDelete: Restrict)
+  repackedItemId String       @map("repacked_item_id")
+
+  @@unique([prepItemId, repackedItemId])
+  @@map("prep_item_ingredients")
+}
+
+/// The 3 fixed daily blocks from the physical log book ("BLOK 1:
+/// OPENING", "BLOK 2: SWITCH SHIFT", "BLOK 3: CLOSING").
+enum CleanUpSession {
+  MORNING
+  SHIFT_SWITCH
+  CLOSING
+}
+
+/// Matches the log book's own AREA column, and drives each task
+/// card's color bar — see CLEANUP_AREA_COLORS in the frontend
+/// (types/cleanUpLog.ts) for the exact hex values.
+enum CleanUpArea {
+  BAR
+  GUEST
+  TOILET
+  OUTSIDE
+  KITCHEN
+  CASHIER
+  DATA
+  MUSHOLA
+}
+
+/// How often a task appears: ROUTINE repeats every day indefinitely
+/// (the vast majority of the log book's own tasks — "Lap semua meja
+/// bar" happens daily), ONE_TIME appears on exactly one date, and
+/// DATE_RANGE appears on every date within an inclusive range (e.g. a
+/// renovation-week reminder).
+enum TaskRecurrence {
+  ONE_TIME
+  ROUTINE
+  DATE_RANGE
+}
+
+/// A Clean-Up Log task DEFINITION — what the task is, which
+/// session/area it belongs to, whether completing it needs more than
+/// a timestamp, and which date(s) it's actually due on. This is
+/// deliberately separate from CleanUpTaskCompletion below: a ROUTINE
+/// task is defined ONCE here but gets a fresh completion record every
+/// day it's actually checked off, so "did we do this on the 14th"
+/// and "do we do this every day" don't get tangled into the same row.
+model CleanUpTask {
+  id            String         @id @default(uuid())
+  name          String
+  session       CleanUpSession
+  area          CleanUpArea
+  /// If true, checking this task off opens a modal to capture
+  /// additional data (e.g. "Yield: 18g, Waktu: 25s") instead of just
+  /// stamping the completion time — matches the log book's own
+  /// distinction between rows with a bare "Jam:" column and rows with
+  /// a more specific data column (Yield/Waktu, Isu, Jml Tabung, etc).
+  requiresNotes Boolean        @default(false) @map("requires_notes")
+  /// A hint shown in the notes modal for what to actually capture —
+  /// e.g. "Yield / Waktu", "Isu", "Jml Tabung" — freeform, mirrors the
+  /// log book's own "WAKTU / DATA" column wording per row. Ignored
+  /// when requiresNotes is false.
+  notesLabel    String?        @map("notes_label")
+  assignedStaff String?        @map("assigned_staff")
+  recurrence    TaskRecurrence @default(ROUTINE)
+  /// Only meaningful for recurrence = ONE_TIME — the single date this
+  /// task is due, normalized to midnight.
+  specificDate  DateTime?      @map("specific_date")
+  /// Only meaningful for recurrence = DATE_RANGE — both inclusive,
+  /// normalized to midnight.
+  rangeStart    DateTime?      @map("range_start")
+  rangeEnd      DateTime?      @map("range_end")
+  /// Manual drag-and-drop position within its session — lower sorts
+  /// first. Dragging a card to a new session updates both `session`
+  /// and `sortOrder` together (see reorderCleanUpTasks).
+  sortOrder     Int            @default(0) @map("sort_order")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  completions CleanUpTaskCompletion[]
+
+  @@map("cleanup_tasks")
+}
+
+/// One day's completion record for a CleanUpTask. A ROUTINE task
+/// reuses the same CleanUpTask row every day but gets its own
+/// completion row per date — unchecking a box just deletes this row
+/// rather than leaving a "false" one lying around, so "no row" and
+/// "not done" always mean the same thing.
+model CleanUpTaskCompletion {
+  id          String      @id @default(uuid())
+  task        CleanUpTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  taskId      String      @map("task_id")
+  /// Normalized to midnight — the calendar date this completion is
+  /// for, independent of what time zone `completedAt` was recorded in.
+  date        DateTime
+  completedAt DateTime?   @map("completed_at")
+  completedBy String?     @map("completed_by")
+  /// Freeform data captured for tasks with requiresNotes = true (e.g.
+  /// "Yield: 18g, Waktu: 25s") — null for simple timestamp-only tasks.
+  notes       String?
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  @@unique([taskId, date])
+  @@map("cleanup_task_completions")
+}
+
+/// One imported Majoo "Laporan Penjualan Produk" (Product Sales
+/// Report) .xlsx file — represents a single, non-overlapping period
+/// (almost always a calendar month). Sales Log no longer connects to
+/// Majoo's webhook API at all; this bulk-import model is the sole
+/// source of Sales Log's data going forward. See
+/// salesImportController.ts's createSalesImport for the overlap
+/// rejection logic that keeps two imports from ever double-counting
+/// the same days.
+model SalesImport {
+  id                 String            @id @default(uuid())
+  periodStart        DateTime          @map("period_start")
+  periodEnd          DateTime          @map("period_end")
+  /// These three totals are Majoo's OWN summary figures from the
+  /// report header (e.g. "Total Penjualan"), stored as a
+  /// cross-check against the sum of this import's own rows — not
+  /// recomputed from them.
+  totalPenjualan     Int               @map("total_penjualan")
+  totalLabaKotor     Int               @map("total_laba_kotor")
+  totalProdukTerjual Int               @map("total_produk_terjual")
+  fileName           String?           @map("file_name")
+  importedBy         String?           @map("imported_by")
+  createdAt          DateTime          @default(now()) @map("created_at")
+
+  rows SalesImportRow[]
+
+  @@map("sales_imports")
+}
+
+/// One product's row within a SalesImport — the report's own column
+/// names are kept close to verbatim (Produk, SKU, Kategori, etc.) so
+/// re-exporting later looks like what was imported, and so nothing
+/// gets lost in translation between Majoo's terms and this app's own.
+model SalesImportRow {
+  id                  String      @id @default(uuid())
+  import              SalesImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  importId            String      @map("import_id")
+  productName         String      @map("product_name")
+  sku                 String
+  outlet              String?
+  department          String?     @map("departemen")
+  category             String?     @map("kategori")
+  productType         String?     @map("product_type")
+  quantitySold        Int         @map("quantity_sold")
+  quantitySoldPercent Float       @map("quantity_sold_percent")
+  salesRp             Int         @map("sales_rp")
+  salesPercent        Float       @map("sales_percent")
+  hpp                 Int
+  refundQty           Int         @map("refund_qty")
+  refundRp            Int         @map("refund_rp")
+  hppRefund           Int         @map("hpp_refund")
+  grossProfitRp       Int         @map("gross_profit_rp")
+
+  @@map("sales_import_rows")
+}
+
+// ==========================================
+// Category List — Master Data module
+// ==========================================
+// Two independent classification domains, each managed on its own tab
+// of one page (see docs/category-list-module.md + categoryController.ts):
+//  - InventoryCategory groups Stock List items (RawIngredient).
+//  - ProductCategory groups Products (Menu).
+// Neither stores stock/quantity itself — "Total Items"/"Total
+// Products" are always a live COUNT of the relation below, never a
+// stored number, so they can never drift from what Stock List/
+// Products actually contain (see getInventoryCategoryById/
+// getProductCategoryById). A category can only be deleted once it has
+// zero related rows — enforced in the controller with a friendly
+// count-based message, AND at the DB level via onDelete: Restrict
+// below as a safety net against any path that skips that check.
+
+/// Inventory Categories tab. `inventoryType` is a free-form top-level
+/// grouping (e.g. "Raw Materials", "Beverages", "Packaging",
+/// "Cleaning") — left as a string rather than a fixed 3-value enum
+/// (Raw Material/Non Raw Material/Semi Finished) because the
+/// reference table shows more distinct values than that in practice;
+/// GET /api/inventory-categories/types lists distinct values already
+/// in use for the modal's dropdown-plus-add-new control, same pattern
+/// as RawIngredient.stockCategory's own taxonomy endpoint.
+model InventoryCategory {
+  id            String         @id @default(uuid())
+  inventoryType String         @map("inventory_type")
+  name          String
+  description   String?
+  status        CategoryStatus @default(ACTIVE)
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  items RawIngredient[]
+
+  // A Category Name can repeat across different Inventory Types (the
+  // modal's own validation example: "Coffee Beans" under Raw Material
+  // AND under Semi Finished is fine) but not twice within the same
+  // Inventory Type.
+  @@unique([inventoryType, name])
+  @@map("inventory_categories")
+}
+
+/// Product Categories tab. No Inventory Type dimension — Products
+/// aren't split by raw/prep/semi-finished the way Stock List is.
+/// Deliberately independent from the older `Menu.segment` enum (which
+/// keeps driving the Sales Log Net Income/COGS donuts unchanged,
+/// since nothing there was asked to change) — this is a second,
+/// simpler grouping used only by Category List and, optionally, a
+/// Products page filter.
+model ProductCategory {
+  id          String         @id @default(uuid())
+  name        String         @unique
+  description String?
+  status      CategoryStatus @default(ACTIVE)
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  menus Menu[]
+
+  @@map("product_categories")
+}
+
+// ==========================================
+// Suppliers — Master Data module
+// ==========================================
+// A normalized Supplier master record, deliberately separate from the
+// older free-text `RawIngredient.supplier`/`supplierContact` fields
+// (set from a Purchase, or at creation time) and from `Purchase.supplier`
+// (a plain string typed per purchase) — neither of those was touched or
+// migrated into this. "Total Purchases"/"Last Purchase Date" on the
+// Supplier Details view are instead derived live by name-matching
+// `Purchase.supplier` against `Supplier.supplierName` (see
+// getSupplierById in supplierController.ts) — the closest honest bridge
+// to existing purchase history without adding a real supplierId FK to
+// Purchase, which nothing asked for.
+
+/// A supplier only ever links to existing Stock List items (RawIngredient)
+/// via SupplierInventory — it never owns or duplicates Inventory
+/// Type/Category data of its own (that always comes live off the linked
+/// RawIngredient → InventoryCategory relation, same pattern as Category
+/// List's own "Total Items" being a live COUNT rather than a stored
+/// number).
+model Supplier {
+  id             String         @id @default(uuid())
+  supplierName   String         @unique
+  contactPerson  String?        @map("contact_person")
+  phone          String?
+  notes          String?
+  status         CategoryStatus @default(ACTIVE)
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  items SupplierInventory[]
+
+  @@map("suppliers")
+}
+
+/// Pure join table (spec's own "SupplierInventory: supplierId,
+/// stockItemId") — no duplicated inventoryType/category/itemName
+/// columns here; those are always read live through `rawIngredient`.
+/// Cascades both ways: deleting a Supplier or a Stock List item just
+/// removes the link itself, not the other side — a link row carries no
+/// independent data worth protecting the way, say, a Purchase does.
+model SupplierInventory {
+  id              String        @id @default(uuid())
+  supplier        Supplier      @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  supplierId      String        @map("supplier_id")
+  rawIngredient   RawIngredient @relation(fields: [rawIngredientId], references: [id], onDelete: Cascade)
+  rawIngredientId String        @map("raw_ingredient_id")
+  createdAt       DateTime      @default(now()) @map("created_at")
+
+  // One item, one supplier: the unique is on rawIngredientId ALONE,
+  // not the pair — a stock item can't be claimed by two suppliers at
+  // once, so "who do we buy this from" always has exactly one answer.
+  @@unique([rawIngredientId])
+  @@map("supplier_inventory")
+}

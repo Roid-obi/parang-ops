@@ -1,0 +1,623 @@
+import { Request, Response } from "express";
+import { Prisma } from "@prisma/client";
+import prisma from "../prismaClient";
+import {
+  computeIngredientCost,
+  computeProfitability,
+  preparedUnitCostOf,
+} from "../utils/recipeCost";
+import { prepItemCosts } from "../utils/costing";
+
+/** Distinguishes "the caller sent an unusable recipe" (400) from a real
+ * server fault (500) — buildIngredientRows throws for both a rejected
+ * ingredient source and a dangling id. */
+function isRecipeInputError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.message.includes("can only use Prep Items") || error.message.includes("not found"))
+  );
+}
+
+export const menuInclude = {
+  // Sales Log shows a matched row's category straight off the product,
+  // so it travels with every serialized menu.
+  productCategory: { select: { id: true, name: true } },
+  ingredients: {
+    include: {
+      packedStock: {
+        select: {
+          id: true,
+          packName: true,
+          weightUnit: true,
+          sourceIngredient: {
+            select: { id: true, namaBahan: true, hargaBeli: true, stok: true },
+          },
+        },
+      },
+      preparedIngredient: {
+        select: {
+          id: true,
+          name: true,
+          satuan: true,
+          totalCostBasis: true,
+          stok: true,
+          // The Prep Item recipe behind this pool — level 4's cost is
+          // derived down this chain (prep item → repacked items →
+          // stock list), never from a stored figure.
+          prepItem: {
+            select: {
+              id: true,
+              name: true,
+              ingredients: {
+                include: {
+                  repackedItem: {
+                    select: {
+                      packSize: true,
+                      sourceIngredient: {
+                        select: {
+                          stok: true,
+                          pricePerUnit: true,
+                          planningUnit: true,
+                          weightPerPack: true,
+                          hargaBeli: true,
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+} as const;
+
+/**
+ * Computes the Waste Buffer amount from a menu's own mode/value
+ * against a given ingredient cost — PERCENTAGE is a % of that cost
+ * (e.g. 5 = 5%), FIXED is a flat Rp amount regardless of it. No mode
+ * (or no value) means no buffer at all.
+ */
+function computeWasteBuffer(
+  mode: "PERCENTAGE" | "FIXED" | null | undefined,
+  value: number | null | undefined,
+  ingredientCost: number
+): number {
+  if (!mode || !value) return 0;
+  if (mode === "PERCENTAGE") return Math.round(ingredientCost * (value / 100));
+  return Math.round(value);
+}
+
+/**
+ * Recomputes each ingredient's cost LIVE from its current packed/prep
+ * source, and sums those into the menu's ingredientCost — rather than
+ * trusting the stored snapshot fields (which only update when the
+ * recipe itself is next saved). This is what makes "Total COGS" on
+ * the Products page an always-accurate, automatically-calculated
+ * number: if a raw ingredient's purchase price changes, or a Prep Log
+ * batch shifts a PreparedIngredient's weighted-average cost, every
+ * product using it reflects that the next time it's viewed — no
+ * re-save required.
+ *
+ * `totalCogs` = `ingredientCost` + the manual Waste Buffer (see
+ * computeWasteBuffer) — the buffer is a deliberate safety-net
+ * estimate for spillage/failed shots/etc, kept as its own line here
+ * (never silently merged into ingredientCost) so it stays auditable —
+ * distinct from the Sales Log's own WASTE transaction category, which
+ * tracks *real* waste event-by-event as it actually happens.
+ *
+ * The stored `costAtUse`/`totalCogs`/`margin`/`costPercentage`
+ * columns are left untouched on disk (still written at create/update
+ * time) — they're just no longer what gets served here. They remain
+ * useful as a creation-time reference and aren't read by anything
+ * else (Transaction costing is entirely independent — see
+ * transactionStock.ts, which always computes its own live cost at
+ * sale time regardless of what a Menu's row says, and deliberately
+ * does NOT apply the Waste Buffer — a per-sale ingredient cost
+ * snapshot isn't the place for a planning-side estimate).
+ */
+export function serializeMenu(menu: any) {
+  const ingredients = menu.ingredients.map((mi: any) => {
+    // Defensive: a recipe row can end up pointing at a PackedStock/
+    // PreparedIngredient that no longer exists (the FK is nullable and
+    // Prisma's default action on the parent's delete is SetNull, not
+    // Restrict, unless the schema says so explicitly) — treat a
+    // "dangling" row as zero-cost/unnamed rather than crashing the
+    // whole menu (and everything that serializes it: Dashboard, Sales
+    // Log, Sales Import) over one bad row.
+    const missingSource =
+      mi.sourceType === "PACKED" ? !mi.packedStock : !mi.preparedIngredient;
+
+    // Level 4: a PREPARED row costs at its Prep Item's derived
+    // per-base-unit cost (prep item → repacked items → stock list), so
+    // a Stock List price edit flows all the way through to every
+    // product on the next read. Falls back to the pool's own
+    // weighted-average basis only for legacy pools with no Prep Item
+    // behind them. PACKED rows can no longer be created (see
+    // buildIngredientRows) but are still costed for old recipes.
+    const prep = mi.preparedIngredient?.prepItem
+      ? prepItemCosts(mi.preparedIngredient.prepItem)
+      : null;
+
+    // Products are priced on REFERENCE cost — Stock List's planned
+    // price — so a recipe's costing stays stable and quotable instead
+    // of moving with every purchase. The actual purchase-derived cost
+    // is still computed, but only as a comparison figure.
+    const referenceCostAtUse =
+      missingSource || !prep ? 0 : Math.round(prep.referenceCostPerBaseUnit * mi.quantity);
+
+    const currentCostAtUse = missingSource
+      ? 0
+      : mi.sourceType === "PACKED"
+      ? computeIngredientCost(mi.packedStock.sourceIngredient, mi.quantity)
+      : prep
+      ? Math.round(prep.costPerBaseUnit * mi.quantity)
+      : Math.round(preparedUnitCostOf(mi.preparedIngredient) * mi.quantity);
+
+    // What the recipe is costed at: reference, falling back to actual
+    // for legacy PACKED rows that have no Prep Item behind them.
+    const liveCostAtUse = prep ? referenceCostAtUse : currentCostAtUse;
+
+    return {
+      referenceCostAtUse,
+      currentCostAtUse,
+      id: mi.id,
+      sourceType: mi.sourceType,
+      // Whichever of these two ids is non-null matches sourceType —
+      // the frontend picks the right one to look up namaBahan/satuan.
+      packedStockId: mi.packedStockId,
+      preparedIngredientId: mi.preparedIngredientId,
+      namaBahan: missingSource
+        ? "(ingredient removed)"
+        : mi.sourceType === "PACKED"
+        ? `${mi.packedStock?.sourceIngredient?.namaBahan} — ${mi.packedStock?.packName}`
+        : mi.preparedIngredient?.name,
+      satuan: missingSource
+        ? ""
+        : mi.sourceType === "PACKED"
+        ? mi.packedStock?.weightUnit
+        : mi.preparedIngredient?.satuan,
+      quantity: mi.quantity,
+      costAtUse: liveCostAtUse,
+    };
+  });
+
+  // ingredientCost IS the reference-priced total (see costAtUse above);
+  // currentCost is the actual-cost comparison.
+  const ingredientCost = ingredients.reduce((sum: number, mi: any) => sum + mi.costAtUse, 0);
+  const currentCost = ingredients.reduce((sum: number, mi: any) => sum + mi.currentCostAtUse, 0);
+  const wasteBufferAmount = computeWasteBuffer(
+    menu.wasteBufferMode,
+    menu.wasteBufferValue,
+    ingredientCost
+  );
+  // `currentCost` is the live ingredient cost; `totalRecipeCost` adds
+  // the manual Waste Buffer on top. totalCogs is kept as an alias of
+  // totalRecipeCost so existing callers (Sales Import, Dashboard,
+  // Products cards) keep working unchanged.
+  const totalCogs = ingredientCost + wasteBufferAmount;
+  const { margin, costPercentage } = computeProfitability(menu.sellingPrice, totalCogs);
+
+  return {
+    id: menu.id,
+    menuName: menu.menuName,
+    majooSku: menu.majooSku,
+    segment: menu.segment,
+    productCategoryId: menu.productCategoryId,
+    productCategoryName: menu.productCategory?.name ?? null,
+    sellingPrice: menu.sellingPrice,
+    wasteBufferMode: menu.wasteBufferMode,
+    wasteBufferValue: menu.wasteBufferValue,
+    ingredientCost,
+    wasteBufferAmount,
+    // The three figures the Products view shows, all derived:
+    referenceCost: ingredientCost,
+    currentCost,
+    totalRecipeCost: totalCogs,
+    totalCogs,
+    margin,
+    costPercentage,
+    createdAt: menu.createdAt,
+    updatedAt: menu.updatedAt,
+    ingredients,
+  };
+}
+
+/**
+ * Builds recipe ingredient rows for create/update, resolving each row
+ * against EITHER the PackedStock pool (Repacked Stock) or the
+ * PreparedIngredient pool (Prep Log outputs) depending on
+ * `sourceType` — a RawIngredient can never be picked directly, per
+ * "it is not allowed to type an ingredient that are not on the Prep
+ * Log and Repacked Stock datas." Throws if a referenced ingredient of
+ * either type doesn't exist.
+ *
+ * `quantity` is in the source's own unit — a PackedStock's
+ * `weightUnit`, or a PreparedIngredient's `satuan` — NOT a pack count,
+ * so a recipe reads naturally ("30 mL of Milk"); the pack-count
+ * conversion only happens at consumption time (see transactionStock.ts).
+ * A PACKED row's cost uses the pack's source RawIngredient's current
+ * unit cost, same as the live preview in the New Product modal.
+ */
+async function buildIngredientRows(
+  rows: { sourceType: "PACKED" | "PREPARED"; ingredientId: string; quantity: number }[]
+) {
+  // Products may only be built from Prep Items. Repacked Stock and
+  // Stock List items are no longer selectable — enforced here, not
+  // just hidden in the modal, so the rule holds for any caller. Old
+  // recipes that already contain PACKED rows still read and cost fine.
+  if (rows.some((r) => r.sourceType !== "PREPARED")) {
+    throw new Error(
+      "Product recipes can only use Prep Items — Stock List items and Repacked Stock are not selectable."
+    );
+  }
+
+  const packedIds = rows.filter((r) => r.sourceType === "PACKED").map((r) => r.ingredientId);
+  const preparedIds = rows
+    .filter((r) => r.sourceType === "PREPARED")
+    .map((r) => r.ingredientId);
+
+  const [packedStocks, preparedIngredients] = await Promise.all([
+    packedIds.length
+      ? prisma.packedStock.findMany({
+          where: { id: { in: packedIds } },
+          include: { sourceIngredient: true },
+        })
+      : [],
+    preparedIds.length
+      ? prisma.preparedIngredient.findMany({ where: { id: { in: preparedIds } } })
+      : [],
+  ]);
+  const packedById = new Map(packedStocks.map((p) => [p.id, p]));
+  const preparedById = new Map(preparedIngredients.map((i) => [i.id, i]));
+
+  const built = rows.map((row) => {
+    if (row.sourceType === "PACKED") {
+      const packedStock = packedById.get(row.ingredientId);
+      if (!packedStock) {
+        throw new Error(`Repacked stock item ${row.ingredientId} not found`);
+      }
+      return {
+        sourceType: "PACKED" as const,
+        packedStockId: packedStock.id,
+        preparedIngredientId: null,
+        quantity: row.quantity,
+        costAtUse: computeIngredientCost(packedStock.sourceIngredient, row.quantity),
+      };
+    }
+
+    const ingredient = preparedById.get(row.ingredientId);
+    if (!ingredient) {
+      throw new Error(`Prepared ingredient ${row.ingredientId} not found`);
+    }
+    return {
+      sourceType: "PREPARED" as const,
+      packedStockId: null,
+      preparedIngredientId: ingredient.id,
+      quantity: row.quantity,
+      costAtUse: Math.round(preparedUnitCostOf(ingredient) * row.quantity),
+    };
+  });
+
+  const ingredientCost = built.reduce((sum, r) => sum + r.costAtUse, 0);
+  return { built, ingredientCost };
+}
+
+/**
+ * GET /api/menus
+ * Supports ?search= (matches menuName or majooSku), ?segment= (exact
+ * match), pagination via ?page=&limit=. Also returns a `summary`
+ * computed over the full filtered set (not just the current page):
+ * total menu count, avg selling price, avg COGS, avg margin.
+ */
+export async function getMenus(req: Request, res: Response) {
+  try {
+    const search = (req.query.search as string) ?? "";
+    const segment = req.query.segment as string | undefined;
+    const productCategoryId = req.query.productCategoryId as string | undefined;
+    const page = parseInt((req.query.page as string) ?? "1", 10);
+    const limit = parseInt((req.query.limit as string) ?? "6", 10);
+
+    const andConditions: any[] = [];
+    if (search) {
+      andConditions.push({
+        OR: [
+          { menuName: { contains: search, mode: "insensitive" as const } },
+          { majooSku: { contains: search, mode: "insensitive" as const } },
+        ],
+      });
+    }
+    if (segment) andConditions.push({ segment });
+    // Used by Category List's Product Category Detail modal in place
+    // of GET /api/product-categories/:id's own bundled `products` list
+    // when a caller wants pagination/search over a large category —
+    // the Detail modal itself uses the bundled list for simplicity at
+    // this app's scale.
+    if (productCategoryId) andConditions.push({ productCategoryId });
+    const where = andConditions.length ? { AND: andConditions } : {};
+
+    const [pageItems, total, allMatching] = await Promise.all([
+      prisma.menu.findMany({
+        where,
+        include: menuInclude,
+        orderBy: { updatedAt: "desc" },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      prisma.menu.count({ where }),
+      // Summary is averaged over live-computed costs across the WHOLE
+      // filtered set, not just the current page — and not from the
+      // stored totalCogs/margin columns (see serializeMenu's comment
+      // on why those can be stale). Fine at this app's scale; would
+      // need a different approach if the menu count grew large.
+      prisma.menu.findMany({ where, include: menuInclude }),
+    ]);
+
+    const items = pageItems.map(serializeMenu);
+    const allSerialized = allMatching.map(serializeMenu);
+    const avg = (values: number[]) =>
+      values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : 0;
+
+    res.json({
+      items,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+      summary: {
+        totalMenu: total,
+        avgSellingPrice: Math.round(avg(allSerialized.map((m) => m.sellingPrice))),
+        avgCogs: Math.round(avg(allSerialized.map((m) => m.totalCogs))),
+        avgMargin: Math.round(avg(allSerialized.map((m) => m.margin))),
+      },
+    });
+  } catch (error) {
+    console.error("getMenus error:", error);
+    res.status(500).json({ message: "Failed to fetch menus" });
+  }
+}
+
+/**
+ * GET /api/menus/:id
+ */
+export async function getMenuById(req: Request, res: Response) {
+  try {
+    const menu = await prisma.menu.findUnique({
+      where: { id: req.params.id },
+      include: menuInclude,
+    });
+
+    if (!menu) {
+      return res.status(404).json({ message: "Menu not found" });
+    }
+
+    res.json(serializeMenu(menu));
+  } catch (error) {
+    console.error("getMenuById error:", error);
+    res.status(500).json({ message: "Failed to fetch menu" });
+  }
+}
+
+/**
+ * POST /api/menus
+ * Body: { menuName, majooSku, segment, sellingPrice,
+ *         wasteBufferMode?, wasteBufferValue?,
+ *         ingredients: [{ sourceType, ingredientId, quantity }] }
+ */
+export async function createMenu(req: Request, res: Response) {
+  try {
+    const {
+      menuName,
+      majooSku,
+      segment,
+      productCategoryId,
+      sellingPrice,
+      wasteBufferMode,
+      wasteBufferValue,
+      ingredients,
+    } = req.body;
+
+    if (!menuName || sellingPrice === undefined) {
+      return res.status(400).json({
+        message: "menuName and sellingPrice are required fields",
+      });
+    }
+    if (!Array.isArray(ingredients) || ingredients.length === 0) {
+      return res.status(400).json({
+        message: "At least one recipe ingredient is required",
+      });
+    }
+    if (wasteBufferMode && !["PERCENTAGE", "FIXED"].includes(wasteBufferMode)) {
+      return res.status(400).json({ message: "wasteBufferMode must be PERCENTAGE or FIXED" });
+    }
+
+    const { built, ingredientCost } = await buildIngredientRows(ingredients);
+    const wasteBufferAmount = computeWasteBuffer(wasteBufferMode, wasteBufferValue, ingredientCost);
+    const totalCogs = ingredientCost + wasteBufferAmount;
+    const { margin, costPercentage } = computeProfitability(
+      Number(sellingPrice),
+      totalCogs
+    );
+
+    const menu = await prisma.menu.create({
+      data: {
+        menuName,
+        majooSku: majooSku || null,
+        segment: segment ?? "ESPRESSO_BASED",
+        // Optional link into the new Category List module (Product
+        // Categories tab) — independent of `segment` above. See
+        // schema.prisma's comment on this field.
+        productCategoryId: productCategoryId || null,
+        sellingPrice: Number(sellingPrice),
+        wasteBufferMode: wasteBufferMode || null,
+        wasteBufferValue: wasteBufferValue ? Number(wasteBufferValue) : null,
+        totalCogs,
+        margin,
+        costPercentage,
+        ingredients: { create: built },
+      },
+      include: menuInclude,
+    });
+
+    res.status(201).json(serializeMenu(menu));
+  } catch (error) {
+    console.error("createMenu error:", error);
+    res.status(isRecipeInputError(error) ? 400 : 500).json({
+      message: error instanceof Error ? error.message : "Failed to create menu",
+    });
+  }
+}
+
+/**
+ * PUT /api/menus/:id
+ * Replaces the full ingredient list and recomputes cost fields, since
+ * a recipe's ingredient set is edited as a whole in the modal rather
+ * than incrementally.
+ */
+export async function updateMenu(req: Request, res: Response) {
+  try {
+    const existing = await prisma.menu.findUnique({
+      where: { id: req.params.id },
+    });
+    if (!existing) {
+      return res.status(404).json({ message: "Menu not found" });
+    }
+
+    const {
+      menuName,
+      majooSku,
+      segment,
+      productCategoryId,
+      sellingPrice,
+      wasteBufferMode,
+      wasteBufferValue,
+      ingredients,
+    } = req.body;
+
+    if (!Array.isArray(ingredients) || ingredients.length === 0) {
+      return res.status(400).json({
+        message: "At least one recipe ingredient is required",
+      });
+    }
+    if (wasteBufferMode && !["PERCENTAGE", "FIXED"].includes(wasteBufferMode)) {
+      return res.status(400).json({ message: "wasteBufferMode must be PERCENTAGE or FIXED" });
+    }
+
+    const newSellingPrice =
+      sellingPrice !== undefined ? Number(sellingPrice) : existing.sellingPrice;
+    const newWasteBufferMode =
+      wasteBufferMode !== undefined ? wasteBufferMode || null : existing.wasteBufferMode;
+    const newWasteBufferValue =
+      wasteBufferValue !== undefined
+        ? wasteBufferValue
+          ? Number(wasteBufferValue)
+          : null
+        : existing.wasteBufferValue;
+
+    const { built, ingredientCost } = await buildIngredientRows(ingredients);
+    const wasteBufferAmount = computeWasteBuffer(newWasteBufferMode, newWasteBufferValue, ingredientCost);
+    const totalCogs = ingredientCost + wasteBufferAmount;
+    const { margin, costPercentage } = computeProfitability(
+      newSellingPrice,
+      totalCogs
+    );
+
+    const menu = await prisma.$transaction(async (tx) => {
+      await tx.menuIngredient.deleteMany({ where: { menuId: existing.id } });
+      return tx.menu.update({
+        where: { id: existing.id },
+        data: {
+          menuName: menuName ?? existing.menuName,
+          majooSku: majooSku !== undefined ? majooSku || null : existing.majooSku,
+          segment: segment ?? existing.segment,
+          productCategoryId:
+            productCategoryId !== undefined
+              ? productCategoryId || null
+              : existing.productCategoryId,
+          sellingPrice: newSellingPrice,
+          wasteBufferMode: newWasteBufferMode,
+          wasteBufferValue: newWasteBufferValue,
+          totalCogs,
+          margin,
+          costPercentage,
+          ingredients: { create: built },
+        },
+        include: menuInclude,
+      });
+    });
+
+    res.json(serializeMenu(menu));
+  } catch (error) {
+    console.error("updateMenu error:", error);
+    res.status(isRecipeInputError(error) ? 400 : 500).json({
+      message: error instanceof Error ? error.message : "Failed to update menu",
+    });
+  }
+}
+
+/**
+ * DELETE /api/menus/:id
+ * MenuIngredient rows cascade automatically; any Transaction that
+ * used this product has its menuId set to null rather than being
+ * blocked or deleted (a past sale's own record shouldn't disappear
+ * just because the product later did) — so this should always
+ * succeed. The P2003 catch below is a safety net, not a normally-hit
+ * path.
+ */
+export async function deleteMenu(req: Request, res: Response) {
+  try {
+    await prisma.menu.delete({ where: { id: req.params.id } });
+    res.status(204).send();
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+      return res.status(409).json({
+        message: "Can't delete — this product is still referenced elsewhere.",
+      });
+    }
+    console.error("deleteMenu error:", error);
+    res.status(500).json({ message: "Failed to delete menu" });
+  }
+}
+
+const PRODUCTS_RESET_PHRASE = "confirm reset products";
+
+/**
+ * POST /api/menus/reset
+ * Wipes every Product (Menu) — recipe lines (MenuIngredient) cascade
+ * with it, and past Sales Log history is untouched: `Transaction.menu`
+ * is `onDelete: SetNull` with `menuName` snapshotted at sale time (see
+ * schema.prisma's comment on that relation), so old sales keep
+ * showing the product name they sold under even after the product
+ * itself is gone. Same "detach, don't block" precedent as Stock
+ * List's own reset.
+ */
+export async function resetProductsData(req: Request, res: Response) {
+  try {
+    const { confirmationText } = req.body;
+    if (
+      typeof confirmationText !== "string" ||
+      confirmationText.trim().toLowerCase() !== PRODUCTS_RESET_PHRASE
+    ) {
+      return res.status(400).json({
+        message: `Type "${PRODUCTS_RESET_PHRASE}" exactly to confirm.`,
+      });
+    }
+
+    const affectedSales = await prisma.transaction.count({ where: { menuId: { not: null } } });
+    const { count: deleted } = await prisma.menu.deleteMany({});
+
+    res.json({
+      message:
+        affectedSales > 0
+          ? `Reset complete. ${deleted} product(s) removed. ${affectedSales} past Sales Log entr${affectedSales === 1 ? "y keeps" : "ies keep"} its recorded product name.`
+          : `Reset complete. ${deleted} product(s) removed.`,
+    });
+  } catch (error) {
+    console.error("resetProductsData error:", error);
+    res.status(500).json({ message: "Failed to reset Products" });
+  }
+}

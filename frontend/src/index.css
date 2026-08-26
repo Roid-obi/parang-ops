@@ -1,0 +1,105 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+}
+
+@layer components {
+  /* Scrolls normally — wheel, trackpad, keyboard, touch, scrollbar
+   * dragging aside — but paints no scrollbar track. Deliberately opt-in
+   * per element (currently just the sidebar's nav rails) rather than a
+   * global rule: everywhere else the scrollbar is the only cue that
+   * there's more content below. */
+  .no-scrollbar {
+    scrollbar-width: none; /* Firefox */
+    -ms-overflow-style: none; /* IE 10+ / legacy Edge */
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    /* Chrome, Edge, Safari, and every other WebKit/Blink browser */
+    display: none;
+  }
+
+  .input {
+    @apply w-full rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-900
+      placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-900/10
+      focus:border-gray-400;
+  }
+}
+
+/* Site-wide motion — a small, deliberately restrained set of
+ * keyframes reused everywhere (modals, page switches, card grids)
+ * rather than one-off animations per component. Respects
+ * prefers-reduced-motion by disabling everything for anyone who's
+ * asked their OS to minimize motion. */
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.96) translateY(4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+/* Indeterminate progress bar — the import endpoint reports one result
+ * for the whole file rather than per-row progress, so this sweeps
+ * instead of claiming a percentage it doesn't know. */
+@keyframes shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+@keyframes shake {
+  10%, 90% { transform: translateX(-1px); }
+  20%, 80% { transform: translateX(2px); }
+  30%, 50%, 70% { transform: translateX(-4px); }
+  40%, 60% { transform: translateX(4px); }
+}
+
+/* fill-mode is `backwards`, NOT `both`, and that matters far more than
+ * it looks: `both` leaves the final keyframe applied forever, so every
+ * element with one of these classes keeps a `transform` (even a no-op
+ * `translateY(0)`) permanently. A transformed ancestor becomes the
+ * containing block for `position: fixed` descendants — which meant
+ * every modal rendered inside <main class="animate-fade-in-up"> was
+ * positioned against that <main> instead of the viewport, and scrolled
+ * away with the page instead of staying centred.
+ *
+ * `backwards` still applies the from-state before the animation
+ * starts (no flash), then reverts to the element's own styles when it
+ * ends. Since every one of these animations ends at its natural state
+ * (opacity 1, no offset), reverting is visually identical. */
+.animate-fade-in {
+  animation: fade-in 0.2s ease-out backwards;
+}
+.animate-fade-in-up {
+  animation: fade-in-up 0.25s ease-out backwards;
+}
+.animate-scale-in {
+  animation: scale-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+/* Staggers a grid/list's direct children — pair with .animate-fade-in-up
+ * on each child (e.g. a card grid where every card fades/slides in
+ * just slightly after the last). */
+.animate-stagger > * {
+  animation: fade-in-up 0.25s ease-out backwards;
+}
+.animate-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.animate-stagger > *:nth-child(2) { animation-delay: 30ms; }
+.animate-stagger > *:nth-child(3) { animation-delay: 60ms; }
+.animate-stagger > *:nth-child(4) { animation-delay: 90ms; }
+.animate-stagger > *:nth-child(5) { animation-delay: 120ms; }
+.animate-stagger > *:nth-child(6) { animation-delay: 150ms; }
+.animate-stagger > *:nth-child(n+7) { animation-delay: 180ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-fade-in-up,
+  .animate-scale-in,
+  .animate-stagger > * {
+    animation: none;
+  }
+}

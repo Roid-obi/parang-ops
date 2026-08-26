@@ -1,0 +1,597 @@
+import { Request, Response } from "express";
+import { Prisma } from "@prisma/client";
+import prisma from "../prismaClient";
+import { prepItemCosts, repackedItemCosts } from "../utils/costing";
+
+const VALID_STATUSES = ["ACTIVE", "INACTIVE"];
+const PREP_ITEMS_RESET_PHRASE = "confirm reset prep items";
+
+/* ------------------------------------------------------------------ */
+/* Prep Categories — Category List's third tab                         */
+/* ------------------------------------------------------------------ */
+// Same shape as Product Categories (name/description/status + a live
+// Total Items count), just grouping PrepItems instead of Menus. Kept
+// in this file rather than categoryController so the whole Prep domain
+// — categories and items — lives in one place.
+
+function serializePrepCategory(c: {
+  id: string;
+  name: string;
+  description: string | null;
+  status: string;
+  createdAt: Date;
+  updatedAt: Date;
+  _count?: { prepItems: number };
+}) {
+  return { ...c, totalItems: c._count?.prepItems ?? 0, _count: undefined };
+}
+
+export async function getPrepCategories(req: Request, res: Response) {
+  try {
+    const search = (req.query.search as string) ?? "";
+    const status = req.query.status as string | undefined;
+    const page = parseInt((req.query.page as string) ?? "1", 10);
+    const limit = parseInt((req.query.limit as string) ?? "20", 10);
+
+    const and: Prisma.PrepCategoryWhereInput[] = [];
+    if (search) {
+      and.push({
+        OR: [
+          { name: { contains: search, mode: "insensitive" } },
+          { description: { contains: search, mode: "insensitive" } },
+        ],
+      });
+    }
+    if (status) {
+      const statuses = status.split(",").filter((s) => VALID_STATUSES.includes(s));
+      if (statuses.length) and.push({ status: { in: statuses as any } });
+    }
+    const where = and.length ? { AND: and } : {};
+
+    const [items, total] = await Promise.all([
+      prisma.prepCategory.findMany({
+        where,
+        include: { _count: { select: { prepItems: true } } },
+        orderBy: { createdAt: "desc" },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      prisma.prepCategory.count({ where }),
+    ]);
+
+    res.json({
+      items: items.map(serializePrepCategory),
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    });
+  } catch (error) {
+    console.error("getPrepCategories error:", error);
+    res.status(500).json({ message: "Failed to fetch prep categories" });
+  }
+}
+
+/** GET /api/prep-categories/:id — the read-only Category detail modal:
+ * description, live total, and every Prep Item in this category. */
+export async function getPrepCategoryById(req: Request, res: Response) {
+  try {
+    const itemSearch = (req.query.search as string) ?? "";
+    const category = await prisma.prepCategory.findUnique({
+      where: { id: req.params.id },
+      include: {
+        _count: { select: { prepItems: true } },
+        prepItems: {
+          where: itemSearch ? { name: { contains: itemSearch, mode: "insensitive" } } : undefined,
+          include: PREP_ITEM_INCLUDE,
+          orderBy: { name: "asc" },
+        },
+      },
+    });
+    if (!category) return res.status(404).json({ message: "Prep category not found" });
+
+    res.json({
+      ...serializePrepCategory(category),
+      prepItems: category.prepItems.map(serializePrepItem),
+    });
+  } catch (error) {
+    console.error("getPrepCategoryById error:", error);
+    res.status(500).json({ message: "Failed to fetch prep category" });
+  }
+}
+
+export async function createPrepCategory(req: Request, res: Response) {
+  try {
+    const { name, description, status } = req.body;
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ message: "Category Name is required" });
+    }
+    if (status && !VALID_STATUSES.includes(status)) {
+      return res.status(400).json({ message: `status must be one of ${VALID_STATUSES.join(", ")}` });
+    }
+
+    const category = await prisma.prepCategory.create({
+      data: {
+        name: String(name).trim(),
+        description: description || null,
+        status: status ?? "ACTIVE",
+      },
+      include: { _count: { select: { prepItems: true } } },
+    });
+    res.status(201).json(serializePrepCategory(category));
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return res.status(409).json({ message: "A prep category with this name already exists." });
+    }
+    console.error("createPrepCategory error:", error);
+    res.status(500).json({ message: "Failed to create prep category" });
+  }
+}
+
+export async function updatePrepCategory(req: Request, res: Response) {
+  try {
+    const existing = await prisma.prepCategory.findUnique({ where: { id: req.params.id } });
+    if (!existing) return res.status(404).json({ message: "Prep category not found" });
+
+    const { name, description, status } = req.body;
+    if (name !== undefined && !String(name).trim()) {
+      return res.status(400).json({ message: "Category Name is required" });
+    }
+    if (status && !VALID_STATUSES.includes(status)) {
+      return res.status(400).json({ message: `status must be one of ${VALID_STATUSES.join(", ")}` });
+    }
+
+    const category = await prisma.prepCategory.update({
+      where: { id: req.params.id },
+      data: {
+        name: name !== undefined ? String(name).trim() : existing.name,
+        description: description !== undefined ? description || null : existing.description,
+        status: status ?? existing.status,
+      },
+      include: { _count: { select: { prepItems: true } } },
+    });
+    res.json(serializePrepCategory(category));
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return res.status(409).json({ message: "A prep category with this name already exists." });
+    }
+    console.error("updatePrepCategory error:", error);
+    res.status(500).json({ message: "Failed to update prep category" });
+  }
+}
+
+/** Refused while Prep Items still point at it — same rule Product
+ * Categories use (a category in use isn't deletable out from under
+ * whatever it groups). */
+export async function deletePrepCategory(req: Request, res: Response) {
+  try {
+    const inUse = await prisma.prepItem.count({ where: { prepCategoryId: req.params.id } });
+    if (inUse > 0) {
+      return res.status(409).json({
+        message: `Can't delete — ${inUse} prep item(s) still use this category. Reassign them first.`,
+      });
+    }
+    await prisma.prepCategory.delete({ where: { id: req.params.id } });
+    res.status(204).send();
+  } catch (error) {
+    console.error("deletePrepCategory error:", error);
+    res.status(500).json({ message: "Failed to delete prep category" });
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Prep Items                                                          */
+/* ------------------------------------------------------------------ */
+
+const PREP_ITEM_INCLUDE = {
+  prepCategory: { select: { id: true, name: true } },
+  // The stock pool every batch of this recipe accumulates into. A
+  // Product recipe line stores that pool's id, so exposing it here
+  // lets the Create Product modal offer Prep Items directly instead of
+  // going through Preparation Log.
+  prepStock: { select: { id: true } },
+  ingredients: {
+    include: {
+      repackedItem: {
+        select: {
+          id: true,
+          name: true,
+          packSize: true,
+          // Cost inputs for level 3 — derived per read, never stored.
+          sourceIngredient: {
+            select: {
+              satuan: true,
+              stok: true,
+              pricePerUnit: true,
+              planningUnit: true,
+              weightPerPack: true,
+              hargaBeli: true,
+            },
+          },
+        },
+      },
+    },
+  },
+} as const;
+
+/**
+ * Output Qty and Base Unit are DERIVED here, never stored: the total is
+ * the sum of the linked repacked items' pack sizes, and the unit is the
+ * first ingredient's own base unit.
+ *
+ * ponytail: mixed-unit recipes (80 mL + 20 gram) sum as plain numbers
+ * under the first ingredient's unit — there's no unit-conversion table
+ * in this app to do better. Add one if real recipes start mixing
+ * weight and volume.
+ */
+function serializePrepItem(item: any) {
+  const ingredients = item.ingredients.map((line: any) => {
+    const cost = repackedItemCosts(line.repackedItem);
+    return {
+      id: line.repackedItem.id,
+      name: line.repackedItem.name,
+      qty: line.repackedItem.packSize,
+      unit: line.repackedItem.sourceIngredient.satuan,
+      // Per-line contribution, so the detail view can show where a
+      // recipe's cost actually comes from.
+      referenceCost: cost.reference,
+      currentCost: cost.current,
+    };
+  });
+
+  // Level 3: the whole recipe costed from its Repacked Item lines and,
+  // transitively, from Stock List. Nothing here is stored.
+  const costs = prepItemCosts(item);
+
+  return {
+    id: item.id,
+    name: item.name,
+    status: item.status,
+    prepCategoryId: item.prepCategoryId,
+    prepCategoryName: item.prepCategory?.name ?? null,
+    prepStockId: item.prepStock?.id ?? null,
+    ingredients,
+    outputQty: costs.outputQty,
+    baseUnit: ingredients[0]?.unit ?? null,
+    referenceCost: costs.referenceCost,
+    currentCost: costs.currentCost,
+    costPerYield: costs.costPerYield,
+    costPerBaseUnit: costs.costPerBaseUnit,
+    referenceCostPerBaseUnit: costs.referenceCostPerBaseUnit,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  };
+}
+
+export async function getPrepItems(req: Request, res: Response) {
+  try {
+    const search = (req.query.search as string) ?? "";
+    const page = parseInt((req.query.page as string) ?? "1", 10);
+    const limit = parseInt((req.query.limit as string) ?? "20", 10);
+    const { status, prepCategoryId, repackedItemId } = req.query as Record<string, string | undefined>;
+
+    const and: Prisma.PrepItemWhereInput[] = [];
+    if (search) {
+      and.push({
+        OR: [
+          { name: { contains: search, mode: "insensitive" } },
+          { prepCategory: { name: { contains: search, mode: "insensitive" } } },
+          { ingredients: { some: { repackedItem: { name: { contains: search, mode: "insensitive" } } } } },
+        ],
+      });
+    }
+    if (status) {
+      const statuses = status.split(",").filter((s) => VALID_STATUSES.includes(s));
+      if (statuses.length) and.push({ status: { in: statuses as any } });
+    }
+    if (prepCategoryId) and.push({ prepCategoryId });
+    if (repackedItemId) and.push({ ingredients: { some: { repackedItemId } } });
+
+    const where = and.length ? { AND: and } : {};
+
+    const [items, total] = await Promise.all([
+      prisma.prepItem.findMany({
+        where,
+        include: PREP_ITEM_INCLUDE,
+        orderBy: { createdAt: "desc" },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      prisma.prepItem.count({ where }),
+    ]);
+
+    res.json({
+      items: items.map(serializePrepItem),
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    });
+  } catch (error) {
+    console.error("getPrepItems error:", error);
+    res.status(500).json({ message: "Failed to fetch prep items" });
+  }
+}
+
+/**
+ * GET /api/prep-items/:id
+ * Definition plus its history — every Preparation Log batch made from
+ * this recipe, newest first.
+ */
+export async function getPrepItemById(req: Request, res: Response) {
+  try {
+    const item = await prisma.prepItem.findUnique({
+      where: { id: req.params.id },
+      include: {
+        ...PREP_ITEM_INCLUDE,
+        prepLogs: {
+          orderBy: { createdAt: "desc" },
+          take: parseInt((req.query.historyLimit as string) ?? "50", 10),
+          select: {
+            id: true,
+            createdAt: true,
+            totalOutputQuantity: true,
+            outputUnit: true,
+            assignedStaff: true,
+            preparedIngredient: { select: { stok: true } },
+          },
+        },
+      },
+    });
+    if (!item) return res.status(404).json({ message: "Prep item not found" });
+
+    res.json({
+      ...serializePrepItem(item),
+      history: item.prepLogs.map((log) => ({
+        id: log.id,
+        preparedAt: log.createdAt,
+        qtyProduced: log.totalOutputQuantity,
+        unit: log.outputUnit,
+        preparedBy: log.assignedStaff,
+        qtyRemaining: log.preparedIngredient?.stok ?? 0,
+      })),
+    });
+  } catch (error) {
+    console.error("getPrepItemById error:", error);
+    res.status(500).json({ message: "Failed to fetch prep item" });
+  }
+}
+
+/** Distinct values in use, for the page's Filter panel. */
+export async function getPrepItemFilterOptions(_req: Request, res: Response) {
+  try {
+    const [categories, repackedItems] = await Promise.all([
+      prisma.prepCategory.findMany({
+        where: { prepItems: { some: {} } },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.repackedItem.findMany({
+        where: { prepItemUses: { some: {} } },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      }),
+    ]);
+    res.json({ categories, repackedItems });
+  } catch (error) {
+    console.error("getPrepItemFilterOptions error:", error);
+    res.status(500).json({ message: "Failed to fetch filter options" });
+  }
+}
+
+async function validatePrepItem(body: any) {
+  const name = String(body.name ?? "").trim();
+  const prepCategoryId = body.prepCategoryId ?? "";
+  const repackedItemIds: string[] = Array.isArray(body.repackedItemIds) ? body.repackedItemIds : [];
+
+  if (!name) return { error: "Prep item name is required" };
+  if (!prepCategoryId) return { error: "Prep category is required" };
+  if (repackedItemIds.length === 0) return { error: "Pick at least one source repacked item" };
+  if (new Set(repackedItemIds).size !== repackedItemIds.length) {
+    return { error: "The same repacked item can't be added twice" };
+  }
+  if (body.status && !VALID_STATUSES.includes(body.status)) {
+    return { error: `status must be one of ${VALID_STATUSES.join(", ")}` };
+  }
+
+  const category = await prisma.prepCategory.findUnique({ where: { id: prepCategoryId } });
+  if (!category) return { error: "Prep category not found" };
+
+  const found = await prisma.repackedItem.count({ where: { id: { in: repackedItemIds } } });
+  if (found !== repackedItemIds.length) return { error: "One or more repacked items no longer exist" };
+
+  return { data: { name, prepCategoryId, repackedItemIds, status: body.status ?? "ACTIVE" } };
+}
+
+/**
+ * Every Prep Item owns a stock pool from the moment it exists, at
+ * stok 0 — not lazily on its first logged batch.
+ *
+ * That 1:1-from-birth rule is what lets Products offer "prep items"
+ * without a second concept: the pool list IS the prep item list. It
+ * also matches Preparation Log's own cards, which show a recipe as
+ * "Out of Stock" rather than hiding it until someone preps it once.
+ */
+async function ensurePrepStock(
+  tx: Prisma.TransactionClient,
+  prepItem: { id: string; name: string },
+  satuan: string
+) {
+  const existing = await tx.preparedIngredient.findUnique({ where: { prepItemId: prepItem.id } });
+  if (existing) {
+    return tx.preparedIngredient.update({
+      where: { id: existing.id },
+      // Keep the pool's display fields in step with the recipe; stock
+      // and cost basis are never touched here.
+      data: { name: prepItem.name, satuan },
+    });
+  }
+  return tx.preparedIngredient.create({
+    data: {
+      prepItemId: prepItem.id,
+      name: prepItem.name,
+      satuan,
+      yieldRatio: 1,
+      costGroup: "SYRUPS_INGREDIENTS",
+      lowStockThreshold: 2,
+      stok: 0,
+      totalCostBasis: 0,
+      status: "CRITICAL", // nothing on hand yet
+    },
+  });
+}
+
+/** The unit a recipe's output is measured in — its first ingredient's
+ * base unit, same rule serializePrepItem uses for `baseUnit`. */
+async function outputUnitFor(tx: Prisma.TransactionClient, repackedItemIds: string[]) {
+  const first = await tx.repackedItem.findUnique({
+    where: { id: repackedItemIds[0] },
+    include: { sourceIngredient: { select: { satuan: true } } },
+  });
+  return first?.sourceIngredient.satuan ?? "unit";
+}
+
+export async function createPrepItem(req: Request, res: Response) {
+  try {
+    const result = await validatePrepItem(req.body);
+    if (result.error) return res.status(400).json({ message: result.error });
+    const { name, prepCategoryId, repackedItemIds, status } = result.data!;
+
+    const created = await prisma.$transaction(async (tx) => {
+      const created = await tx.prepItem.create({
+        data: {
+          name,
+          prepCategoryId,
+          status,
+          ingredients: { create: repackedItemIds.map((repackedItemId) => ({ repackedItemId })) },
+        },
+      });
+      await ensurePrepStock(tx, created, await outputUnitFor(tx, repackedItemIds));
+      // Re-read AFTER the pool exists, so the response carries its id —
+      // Products picks a Prep Item but stores that pool's id.
+      return tx.prepItem.findUniqueOrThrow({
+        where: { id: created.id },
+        include: PREP_ITEM_INCLUDE,
+      });
+    });
+    res.status(201).json(serializePrepItem(created));
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return res.status(409).json({
+        message: "A prep item with this name already exists in that category.",
+      });
+    }
+    console.error("createPrepItem error:", error);
+    res.status(500).json({ message: "Failed to create prep item" });
+  }
+}
+
+/** Ingredients are replaced wholesale rather than diffed — the list is
+ * tiny and carries no data of its own beyond which repacked item it
+ * points at, so there's nothing a diff would preserve. */
+export async function updatePrepItem(req: Request, res: Response) {
+  try {
+    const existing = await prisma.prepItem.findUnique({ where: { id: req.params.id } });
+    if (!existing) return res.status(404).json({ message: "Prep item not found" });
+
+    const result = await validatePrepItem({
+      name: req.body.name ?? existing.name,
+      prepCategoryId: req.body.prepCategoryId ?? existing.prepCategoryId,
+      repackedItemIds: req.body.repackedItemIds,
+      status: req.body.status ?? existing.status,
+    });
+    if (result.error) return res.status(400).json({ message: result.error });
+    const { name, prepCategoryId, repackedItemIds, status } = result.data!;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.prepItemIngredient.deleteMany({ where: { prepItemId: req.params.id } });
+      const edited = await tx.prepItem.update({
+        where: { id: req.params.id },
+        data: {
+          name,
+          prepCategoryId,
+          status,
+          ingredients: { create: repackedItemIds.map((repackedItemId) => ({ repackedItemId })) },
+        },
+      });
+      await ensurePrepStock(tx, edited, await outputUnitFor(tx, repackedItemIds));
+      return tx.prepItem.findUniqueOrThrow({
+        where: { id: edited.id },
+        include: PREP_ITEM_INCLUDE,
+      });
+    });
+    res.json(serializePrepItem(updated));
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return res.status(409).json({
+        message: "A prep item with this name already exists in that category.",
+      });
+    }
+    console.error("updatePrepItem error:", error);
+    res.status(500).json({ message: "Failed to update prep item" });
+  }
+}
+
+/** Refused while Prep Log batches reference it — the FK is SetNull
+ * (Prisma's only option for an optional relation), so without this a
+ * delete would silently orphan real production history. */
+export async function deletePrepItem(req: Request, res: Response) {
+  try {
+    const existing = await prisma.prepItem.findUnique({
+      where: { id: req.params.id },
+      include: { _count: { select: { prepLogs: true } } },
+    });
+    if (!existing) return res.status(404).json({ message: "Prep item not found" });
+
+    if (existing._count.prepLogs > 0) {
+      return res.status(409).json({
+        message: `Can't delete — "${existing.name}" has ${existing._count.prepLogs} prep log batch(es) behind it. Set it to Inactive instead.`,
+      });
+    }
+
+    // Its stock pool goes with it (created alongside the item — see
+    // ensurePrepStock), unless a Product recipe still points at that
+    // pool, in which case neither may vanish.
+    const pool = await prisma.preparedIngredient.findUnique({
+      where: { prepItemId: existing.id },
+      include: { _count: { select: { menuIngredients: true } } },
+    });
+    if (pool && pool._count.menuIngredients > 0) {
+      return res.status(409).json({
+        message: `Can't delete — "${existing.name}" is used as an ingredient in ${pool._count.menuIngredients} product recipe(s). Remove it there first.`,
+      });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (pool) await tx.preparedIngredient.delete({ where: { id: pool.id } });
+      await tx.prepItem.delete({ where: { id: req.params.id } });
+    });
+    res.status(204).send();
+  } catch (error) {
+    console.error("deletePrepItem error:", error);
+    res.status(500).json({ message: "Failed to delete prep item" });
+  }
+}
+
+/** Wipes every prep item with no prep-log history, same rule the
+ * per-row delete above enforces. */
+export async function resetPrepItems(req: Request, res: Response) {
+  try {
+    const { confirmationText } = req.body;
+    if (
+      typeof confirmationText !== "string" ||
+      confirmationText.trim().toLowerCase() !== PREP_ITEMS_RESET_PHRASE
+    ) {
+      return res.status(400).json({ message: `Type "${PREP_ITEMS_RESET_PHRASE}" exactly to confirm.` });
+    }
+
+    const kept = await prisma.prepItem.count({ where: { prepLogs: { some: {} } } });
+    const { count: deleted } = await prisma.prepItem.deleteMany({ where: { prepLogs: { none: {} } } });
+
+    res.json({
+      message:
+        kept > 0
+          ? `Reset complete. ${deleted} prep item(s) removed; ${kept} kept because they still have prep log history.`
+          : `Reset complete. ${deleted} prep item(s) removed.`,
+      deleted,
+      kept,
+    });
+  } catch (error) {
+    console.error("resetPrepItems error:", error);
+    res.status(500).json({ message: "Failed to reset prep items" });
+  }
+}

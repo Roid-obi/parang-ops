@@ -1,0 +1,57 @@
+import express from "express";
+import cors from "cors";
+import ingredientRoutes from "./routes/ingredientRoutes";
+import preparedIngredientRoutes from "./routes/preparedIngredientRoutes";
+import menuRoutes from "./routes/menuRoutes";
+import prepLogRoutes from "./routes/prepLogRoutes";
+import transactionRoutes from "./routes/transactionRoutes";
+import analyticsRoutes from "./routes/analyticsRoutes";
+import staffRoutes from "./routes/staffRoutes";
+import attendanceRoutes from "./routes/attendanceRoutes";
+import purchaseRoutes from "./routes/purchaseRoutes";
+import packedStockRoutes from "./routes/packedStockRoutes";
+import cleanUpLogRoutes from "./routes/cleanUpLogRoutes";
+import dashboardRoutes from "./routes/dashboardRoutes";
+import authRoutes from "./routes/authRoutes";
+import salesImportRoutes from "./routes/salesImportRoutes";
+import { inventoryCategoryRoutes, productCategoryRoutes } from "./routes/categoryRoutes";
+import supplierRoutes from "./routes/supplierRoutes";
+import repackedItemRoutes from "./routes/repackedItemRoutes";
+import { prepCategoryRoutes, prepItemRoutes } from "./routes/prepRoutes";
+
+const app = express();
+
+app.use(cors());
+app.use(express.json({ limit: "10mb" }));
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok", service: "parang-ops-backend" });
+});
+
+app.use("/api/ingredients", ingredientRoutes);
+app.use("/api/prepared-ingredients", preparedIngredientRoutes);
+app.use("/api/menus", menuRoutes);
+app.use("/api/prep-logs", prepLogRoutes);
+app.use("/api/transactions", transactionRoutes);
+app.use("/api/analytics", analyticsRoutes);
+app.use("/api/staff", staffRoutes);
+app.use("/api/attendance", attendanceRoutes);
+app.use("/api/purchases", purchaseRoutes);
+app.use("/api/packed-stocks", packedStockRoutes);
+app.use("/api/cleanup-tasks", cleanUpLogRoutes);
+app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/auth", authRoutes);
+app.use("/api/sales-imports", salesImportRoutes);
+app.use("/api/inventory-categories", inventoryCategoryRoutes);
+app.use("/api/product-categories", productCategoryRoutes);
+app.use("/api/suppliers", supplierRoutes);
+app.use("/api/repacked-items", repackedItemRoutes);
+app.use("/api/prep-categories", prepCategoryRoutes);
+app.use("/api/prep-items", prepItemRoutes);
+
+// Fallback 404
+app.use((_req, res) => {
+  res.status(404).json({ message: "Route not found" });
+});
+
+export default app;

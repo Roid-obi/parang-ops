@@ -1,0 +1,543 @@
+import { useEffect, useState } from "react";
+import { X } from "lucide-react";
+import { NewIngredientForm, RawIngredient } from "../types/ingredient";
+import { InventoryCategory } from "../types/category";
+import { createIngredient, updateIngredient } from "../api/ingredients";
+import { fetchAllInventoryCategories } from "../api/categories";
+import Combobox from "./Combobox";
+import CurrencyInput from "./CurrencyInput";
+import useLockBodyScroll from "./useLockBodyScroll";
+
+const EMPTY_FORM: NewIngredientForm = {
+  namaBahan: "",
+  brand: "",
+  stockCategory: "",
+  subKategori: "",
+  inventoryCategoryId: "",
+  costGroup: "SYRUPS_INGREDIENTS",
+  satuan: "",
+  planningUnit: "",
+  weightPerPack: "",
+  weightPerPackUnit: "",
+  stockPlanned: "",
+  lowStockThreshold: "2",
+  lowStockThresholdUnit: "PURCHASE",
+  pricePerUnit: "",
+  supplier: "",
+  supplierContact: "",
+  tanggalExpired: "",
+  imageUrl: "",
+};
+
+function ingredientToForm(ingredient: RawIngredient): NewIngredientForm {
+  return {
+    namaBahan: ingredient.namaBahan,
+    brand: ingredient.brand ?? "",
+    stockCategory: ingredient.stockCategory ?? "",
+    subKategori: ingredient.subKategori ?? "",
+    inventoryCategoryId: ingredient.inventoryCategoryId ?? "",
+    costGroup: ingredient.costGroup,
+    satuan: ingredient.satuan,
+    planningUnit: ingredient.planningUnit ?? "",
+    weightPerPack: ingredient.weightPerPack ? String(ingredient.weightPerPack) : "",
+    weightPerPackUnit: ingredient.weightPerPackUnit ?? "",
+    stockPlanned: String(ingredient.stockPlanned),
+    lowStockThreshold: String(ingredient.lowStockThreshold ?? 2),
+    lowStockThresholdUnit: ingredient.lowStockThresholdUnit ?? "PURCHASE",
+    pricePerUnit: ingredient.pricePerUnit ? String(ingredient.pricePerUnit) : "",
+    // No longer editable here — see the field's own comment further
+    // down. Preserved unchanged on submit either way (buildUpdatePayload
+    // always resends whatever's already in the form).
+    supplier: ingredient.supplier ?? "",
+    supplierContact: ingredient.supplierContact ?? "",
+    tanggalExpired: ingredient.tanggalExpired
+      ? ingredient.tanggalExpired.slice(0, 10)
+      : "",
+    imageUrl: ingredient.imageUrl ?? "",
+  };
+}
+
+/** Base Unit options — the fine-grained unit Repacked Stock, Repacked
+ * Items, and Products all draw from. These are the built-in defaults;
+ * users can extend either list from the dropdown itself (see
+ * UnitSelect / CUSTOM_UNIT_KEYS below). */
+const BASE_UNITS = ["gram", "kg", "mL", "L", "pcs"];
+
+/** Purchase Unit options — how this item is actually bought, a
+ * different kind of unit than Base Unit (a container/count, not a
+ * weight/volume). */
+const PURCHASE_UNITS = ["pack", "box", "sack", "carton", "unit"];
+
+/** User-added units live in localStorage rather than a new table: they
+ * are a per-device convenience list for these two dropdowns only —
+ * the unit that actually matters is the plain string already stored on
+ * each ingredient (`satuan`/`planningUnit`), which is unaffected by
+ * whether the option is built-in or user-added. */
+const CUSTOM_UNIT_KEYS = {
+  base: "parang.customBaseUnits",
+  purchase: "parang.customPurchaseUnits",
+} as const;
+
+/** Sentinel <option> value — never a real unit, so it can't collide
+ * with anything the user adds. */
+const ADD_UNIT_OPTION = "__add_new_unit__";
+
+function loadCustomUnits(storageKey: string): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter((u) => typeof u === "string" && u.trim()) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomUnits(storageKey: string, units: string[]) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(units));
+  } catch {
+    // Storage unavailable (private mode / quota) — the unit still
+    // applies to the item being edited, it just won't be remembered
+    // for next time. Not worth blocking the save over.
+  }
+}
+
+interface NewIngredientModalProps {
+  onClose: () => void;
+  onSaved: (ingredient: RawIngredient) => void;
+  /** Pass an existing ingredient to switch the modal into edit mode. */
+  ingredient?: RawIngredient;
+}
+
+/**
+ * Stock List's "Add New Stock" / "Edit Stock" modal — a PLANNING
+ * form. It only ever writes stockPlanned/pricePerUnit (this month's
+ * target quantity and a reference price for budgeting), never actual
+ * stok/hargaBeli — those start at 0/null on the server regardless of
+ * what's typed here, and only move once a real purchase is recorded
+ * on the Stock Purchase page. That's also why there's no Date
+ * Purchased / Purchased By field here: nothing has actually been
+ * bought yet at the point you're just planning for it.
+ *
+ * Rebuilt per an explicit follow-up request to match a new reference
+ * screenshot: Base Unit and Purchase Unit are now both always-present,
+ * parallel fields (no more optional "Buying by pack instead?" toggle —
+ * every item now has both from the start), and Trigger Level's own
+ * unit is a click-to-toggle between the two (not a dropdown) rather
+ * than always mirroring Stock Planned's unit. Supplier/Contact Person
+ * are no longer collected here at all — Stock List's own display now
+ * reads that live off whichever real Supplier(s) (Master Data ›
+ * Suppliers) are linked to this item instead (see
+ * utils/supplierInfo.ts); the legacy `supplier`/`supplierContact`
+ * fields still exist on the form/API purely so Import Data's Excel
+ * mapping keeps working unchanged.
+ */
+export default function NewIngredientModal({
+  onClose,
+  onSaved,
+  ingredient,
+}: NewIngredientModalProps) {
+  useLockBodyScroll();
+  const isEditMode = Boolean(ingredient);
+  const [form, setForm] = useState<NewIngredientForm>(
+    ingredient ? ingredientToForm(ingredient) : EMPTY_FORM
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [inventoryCategoryOptions, setInventoryCategoryOptions] = useState<InventoryCategory[]>([]);
+
+  useEffect(() => {
+    // Non-fatal on its own — Inventory Type/Category is optional here,
+    // so a failure just leaves the dropdown empty instead of blocking
+    // the whole form.
+    fetchAllInventoryCategories()
+      .then(setInventoryCategoryOptions)
+      .catch(() => {});
+  }, []);
+
+  function updateField<K extends keyof NewIngredientForm>(
+    key: K,
+    value: NewIngredientForm[K]
+  ) {
+    setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  /** Base Unit's dropdown sets BOTH weightPerPackUnit (the conversion
+   * factor's own unit) AND satuan (the ingredient's real base unit,
+   * used everywhere else — Actual Stock, Repacked Stock, Prep Log,
+   * Product recipes) — the two are unified now rather than two
+   * independently-settable fields that usually happened to match. */
+  function updateBaseUnit(unit: string) {
+    setForm((prev) => ({ ...prev, weightPerPackUnit: unit, satuan: unit }));
+  }
+
+  /** Trigger Level's unit toggle — clicking the unit label (not a
+   * dropdown) switches which unit the number is expressed in,
+   * converting the stored value using Weight per Pack as the ratio so
+   * the real-world threshold quantity never silently changes just
+   * because its display unit did. If no ratio is known yet, this can
+   * only flip the label, not convert — same "can't convert without a
+   * matching factor" limitation comparableLowStockThreshold already
+   * has server-side. */
+  function toggleThresholdUnit() {
+    setForm((prev) => {
+      const factor = Number(prev.weightPerPack) || 0;
+      const current = Number(prev.lowStockThreshold) || 0;
+      const nextUnit = prev.lowStockThresholdUnit === "BASE" ? "PURCHASE" : "BASE";
+
+      if (!factor) {
+        return { ...prev, lowStockThresholdUnit: nextUnit };
+      }
+
+      const nextValue =
+        prev.lowStockThresholdUnit === "PURCHASE"
+          ? current * factor // pack -> gram
+          : current / factor; // gram -> pack
+
+      return {
+        ...prev,
+        lowStockThresholdUnit: nextUnit,
+        lowStockThreshold: String(Number(nextValue.toFixed(4))),
+      };
+    });
+  }
+
+  const totalValue = (Number(form.stockPlanned) || 0) * (Number(form.pricePerUnit) || 0);
+  const thresholdUnitLabel =
+    form.lowStockThresholdUnit === "BASE"
+      ? form.weightPerPackUnit || "unit"
+      : form.planningUnit || "unit";
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form.namaBahan || !form.weightPerPackUnit || !form.planningUnit || !form.stockPlanned) {
+      setError("Item name, Base Unit, Purchase Unit, and Stock Planned are required.");
+      return;
+    }
+    if (!form.weightPerPack) {
+      setError("Base Unit needs an amount — how much Base Unit equals one Purchase Unit.");
+      return;
+    }
+    if (!form.lowStockThreshold) {
+      setError("Trigger level is required — it's different for every ingredient.");
+      return;
+    }
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      const saved = isEditMode
+        ? await updateIngredient(ingredient!.id, form)
+        : await createIngredient(form);
+      onSaved(saved);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-lg animate-scale-in max-h-[90vh] overflow-y-auto">
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider sticky top-0 bg-white">
+          <h2 className="text-lg font-semibold text-parang-text">
+            {isEditMode ? "Edit Stock" : "Add New Stock"}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-parang-subtle hover:text-parang-text"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+          <Field label="Item Name" required>
+            <input
+              type="text"
+              value={form.namaBahan}
+              onChange={(e) => updateField("namaBahan", e.target.value)}
+              placeholder="e.g. Colombian Single Origin"
+              className="input"
+            />
+          </Field>
+
+          <Field
+            label="Inventory Type/Category"
+            hint="From Master Data › Category List (Inventory Categories). Pick one — free typing isn't allowed here."
+          >
+            <Combobox
+              options={inventoryCategoryOptions.map((c) => ({
+                value: c.id,
+                label: `${c.inventoryType}—${c.name}`,
+              }))}
+              value={form.inventoryCategoryId}
+              onChange={(v) => updateField("inventoryCategoryId", v)}
+              placeholder="Search inventory type or category…"
+              emptyMessage="No category matches"
+            />
+          </Field>
+
+          <div className="grid grid-cols-2 gap-4">
+            <Field
+              label="Base Unit"
+              required
+              hint="Used by Repacked Stock, Repacked Items, and Products — the fine-grained unit."
+            >
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.weightPerPack}
+                  onChange={(e) => updateField("weightPerPack", e.target.value)}
+                  placeholder="0.00"
+                  className="input"
+                />
+                <UnitSelect
+                  value={form.weightPerPackUnit}
+                  onChange={updateBaseUnit}
+                  builtInUnits={BASE_UNITS}
+                  storageKey={CUSTOM_UNIT_KEYS.base}
+                />
+              </div>
+            </Field>
+
+            <Field label="Purchase Unit" required hint="The unit this item is bought in.">
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  value={1}
+                  disabled
+                  title="A Purchase Unit is always counted as 1 — pick which container it refers to on the right."
+                  className="input bg-gray-50 text-parang-subtle"
+                />
+                <UnitSelect
+                  value={form.planningUnit}
+                  onChange={(unit) => updateField("planningUnit", unit)}
+                  builtInUnits={PURCHASE_UNITS}
+                  storageKey={CUSTOM_UNIT_KEYS.purchase}
+                />
+              </div>
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <Field
+              label="Stock Planned"
+              required
+              hint="This month's target quantity, in Purchase Unit — not what's actually in stock yet."
+            >
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="0.01"
+                  value={form.stockPlanned}
+                  onChange={(e) => updateField("stockPlanned", e.target.value)}
+                  placeholder="0.00"
+                  className="input"
+                />
+                <span className="input w-24 flex items-center justify-center bg-gray-50 text-parang-text font-medium">
+                  {form.planningUnit || "unit"}
+                </span>
+              </div>
+            </Field>
+
+            <Field
+              label="Trigger Level"
+              required
+              hint="Click the unit to switch between Base Unit and Purchase Unit."
+            >
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="0.01"
+                  value={form.lowStockThreshold}
+                  onChange={(e) => updateField("lowStockThreshold", e.target.value)}
+                  placeholder="0.00"
+                  className="input"
+                />
+                <button
+                  type="button"
+                  onClick={toggleThresholdUnit}
+                  title="Click to switch between Base Unit and Purchase Unit"
+                  className="input w-24 flex items-center justify-center bg-gray-50 hover:bg-gray-100 text-parang-text font-medium cursor-pointer transition-colors"
+                >
+                  {thresholdUnitLabel}
+                </button>
+              </div>
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <Field
+              label="Price per Unit (IDR)"
+              hint={`Reference/budget price, per ${form.planningUnit || "Purchase Unit"} — for planning.`}
+            >
+              <CurrencyInput
+                value={form.pricePerUnit}
+                onChange={(raw) => updateField("pricePerUnit", raw)}
+                placeholder="150.000"
+              />
+            </Field>
+            <Field label="Total Value" hint="Stock Planned × Price per Unit">
+              <input
+                type="text"
+                readOnly
+                value={totalValue ? totalValue.toLocaleString("id-ID") : "0.00"}
+                className="input bg-info-container text-parang-text"
+              />
+            </Field>
+          </div>
+
+          {isEditMode && (
+            <p className="text-xs text-parang-subtle bg-info-container rounded-md px-3 py-2">
+              This only edits the plan. Actual on-hand quantity and cost only change on
+              the Stock Purchase page (New Purchase / Unplanned Purchase) or via
+              "Adjust Stock" from that item's detail view. Supplier/Contact/Phone are
+              managed from Master Data › Suppliers, not here.
+            </p>
+          )}
+
+          {error && (
+            <p className="text-sm text-status-low bg-status-lowBg rounded-md px-3 py-2">
+              {error}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-md border border-parang-outline text-parang-text text-sm font-medium hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep disabled:opacity-50"
+            >
+              {submitting ? "Saving..." : isEditMode ? "Save Changes" : "Save New Stock"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Unit dropdown that the user can extend — picking "+ Add new unit…"
+ * swaps the select for a small text box in place (same slot, same row
+ * height); Enter or blur commits it, Escape cancels. A committed unit
+ * is selected immediately and remembered for future items via
+ * localStorage, so "sachet", "jerrycan", "botol" etc. only ever have
+ * to be typed once. Any unit already saved on the ingredient is always
+ * listed too, even if it came from an import and was never added here.
+ */
+function UnitSelect({
+  value,
+  onChange,
+  builtInUnits,
+  storageKey,
+}: {
+  value: string;
+  onChange: (unit: string) => void;
+  builtInUnits: string[];
+  storageKey: string;
+}) {
+  const [customUnits, setCustomUnits] = useState<string[]>(() => loadCustomUnits(storageKey));
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState("");
+
+  const options = [...builtInUnits, ...customUnits];
+  if (value && !options.includes(value)) options.unshift(value);
+
+  function commit() {
+    const unit = draft.trim();
+    setAdding(false);
+    setDraft("");
+    if (!unit) return;
+    if (!options.includes(unit)) {
+      const next = [...customUnits, unit];
+      setCustomUnits(next);
+      saveCustomUnits(storageKey, next);
+    }
+    onChange(unit);
+  }
+
+  if (adding) {
+    return (
+      <input
+        type="text"
+        autoFocus
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          } else if (e.key === "Escape") {
+            setAdding(false);
+            setDraft("");
+          }
+        }}
+        placeholder="New unit"
+        title="Type a unit and press Enter — it'll be remembered for next time."
+        className="input w-28"
+      />
+    );
+  }
+
+  return (
+    <select
+      value={value}
+      onChange={(e) => {
+        if (e.target.value === ADD_UNIT_OPTION) {
+          setAdding(true);
+          return;
+        }
+        onChange(e.target.value);
+      }}
+      className="input w-28"
+    >
+      <option value="">Select...</option>
+      {options.map((unit) => (
+        <option key={unit} value={unit}>
+          {unit}
+        </option>
+      ))}
+      <option value={ADD_UNIT_OPTION}>+ Add new unit…</option>
+    </select>
+  );
+}
+
+function Field({
+  label,
+  required,
+  hint,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="block">
+      <span className="block text-xs font-semibold uppercase tracking-wide text-parang-subtle mb-1.5">
+        {label}
+        {required && <span className="text-status-low"> *</span>}
+      </span>
+      {children}
+      {hint && <span className="block text-xs text-parang-subtle mt-1 normal-case">{hint}</span>}
+    </label>
+  );
+}
