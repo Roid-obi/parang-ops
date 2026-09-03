@@ -138,43 +138,564 @@ async function main() {
   const packedMilk = await createPackedStock("PK-MLK-01", repMilk1L.id, rawMilk.id, "Milk 1L", 1000, "ml");
   const packedArabica = await createPackedStock("PK-ARB-01", repArabica500.id, rawArabica.id, "Arabica 500g", 500, "g");
 
-  let menuLatte = await prisma.menu.findFirst({ where: { menuName: "Iced Vanilla Latte" } });
-  if (!menuLatte) {
-    menuLatte = await prisma.menu.create({
-      data: {
-        menuName: "Iced Vanilla Latte",
-        productCategoryId: prodCatCoffee.id,
-        sellingPrice: 45000,
-        totalCogs: 15000,
-        majooSku: "SKU-LAT-01",
-        ingredients: {
-          create: [
-            { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 },
-            { sourceType: "PACKED", packedStockId: packedMilk.id, quantity: 150, costAtUse: 4000 },
-            { sourceType: "PREPARED", preparedIngredientId: invPrepVanilla.id, quantity: 20, costAtUse: 3000 }
-          ]
-        }
-      }
-    });
-  }
+    console.log("Deleting existing menus...");
+  await prisma.menu.deleteMany({});
 
-  let menuAmericano = await prisma.menu.findFirst({ where: { menuName: "Hot Americano" } });
-  if (!menuAmericano) {
-    menuAmericano = await prisma.menu.create({
-      data: {
-        menuName: "Hot Americano",
-        productCategoryId: prodCatCoffee.id,
-        sellingPrice: 30000,
-        totalCogs: 5000,
-        majooSku: "SKU-AMC-01",
-        ingredients: {
-          create: [
-            { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
-          ]
-        }
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Americano",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-AMERICANO",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
       }
-    });
-  }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Sandikala",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-SUSU-SIGNATURE-SANDIKALA",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "AIR MINERAL",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-AIRMN-BTL",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Creamy Matcha",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-NONKOPI-MATCHA-CREAMY",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Apuricano",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-MOCTAIL-APURICANO",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Chocolate",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-NONKOPI-CHOCOLATE",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Pepakan",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-MKN-SNACK-PEPAKAN",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Montblanc",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-CLASSIC-MONTBLANC",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "French Fries",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-MKN-SNACK-FRIES",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Arumdalu",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-TEH-MOCTAIL-ARUMDALU",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Dirty Latte",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-DIRTY-LATTE",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Seasonal Filter",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-MANUAL-SEASONAL-FILTER-FOREIGN",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Choco Sandikala",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-SIGNATURE-SANDIKALA-CHOCO-002",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Lembayung",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-MOCTAIL-LEMBAYUNG",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Sekar Gendis",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-TEH-MOCTAIL-SEKAR-GENDIS",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Exotic Sandikala",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-EXOTIC-SANDIKALA",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Original Kombucha",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-HOMEMADE-KOMBUCHA-ORIGINAL",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Choco Mint",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-NONKOPI-CHOCOLATE-MINT",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Suryo Kencono",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-MOCTAIL-SURYOKENCONO",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Vanilla Syrup",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-EXTRA-SYRUP-VANILLA",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Ijo Royo royo",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-TEH-MOCTAIL-IJO-ROYO",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Bungah Waras",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-MOCTAIL-BUNGAH-WARAS",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Cold Brew (Local)",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-MANUAL-COLD-BREW-LOKAL",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Tahu Walik",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-MKN-SNACK-TAHU-WALIK",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Strawberry Matcha",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-NONKOPI-MATCHA-STRAWBERRY",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "MAGIC",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-MAGIC",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Churros",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-MKN-CHURROS",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Ham & cheese",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "BS-CROISSANT-HAM-CHEESE",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Matcha",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-NONKOPI-MATCHA",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Salted Caramel Syrup",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-EXTRA-SALTED-CARAMEL",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Seasonal Filter Ice",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-MANUAL-SEASONAL-FILTER-ICE",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Pitahaya Kombucha",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-HOMEMADE-KOMBUCHA-PITAHAYA",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Almond Croissant",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "BS-CROISSANT-ALMND",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Cinnamon Sugar",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "BS-CROISSANT-CINNAMON-SUGAR",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Split Exspresso",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-ESPRESSO-SPLIT",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Tiramisu",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-SWEET-TREATS-TIRAMISU",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
+
+  await prisma.menu.create({
+    data: {
+      menuName: "Espresso",
+      productCategoryId: prodCatCoffee.id,
+      sellingPrice: 30000,
+      totalCogs: 5000,
+      majooSku: "FNB-KOPI-ESPRESSO-00",
+      ingredients: {
+        create: [
+          { sourceType: "PACKED", packedStockId: packedArabica.id, quantity: 18, costAtUse: 5000 }
+        ]
+      }
+    }
+  });
 
   console.log("Dummy data seeded successfully!");
 }
