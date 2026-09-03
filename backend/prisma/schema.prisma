@@ -97,6 +97,13 @@ enum RawIngredientCostGroup {
 enum IngredientSourceType {
   PACKED
   PREPARED
+  REPACKED
+  RAW
+}
+
+enum PrepIngredientSourceType {
+  REPACKED
+  RAW
 }
 
 /// 4-tier stock health for a PreparedIngredient card on the merged
@@ -294,6 +301,10 @@ model RawIngredient {
   /// Master Data › Repacked Items definitions cut from this item —
   /// see the RepackedItem model's own comment.
   repackedItems   RepackedItem[]
+  prepItemUses    PrepItemIngredient[]
+  preparationLogIngredients PreparationLogIngredient[]
+  menuIngredients           MenuIngredient[]
+  transactionIngredients    TransactionIngredient[]
 
   @@map("raw_ingredients")
 }
@@ -468,6 +479,10 @@ model MenuIngredient {
   packedStockId        String?               @map("packed_stock_id")
   preparedIngredient   PreparedIngredient?   @relation(fields: [preparedIngredientId], references: [id])
   preparedIngredientId String?               @map("prepared_ingredient_id")
+  repackedItem         RepackedItem?         @relation(fields: [repackedItemId], references: [id])
+  repackedItemId       String?               @map("repacked_item_id")
+  rawIngredient        RawIngredient?        @relation(fields: [rawIngredientId], references: [id])
+  rawIngredientId      String?               @map("raw_ingredient_id")
   quantity             Float                 // amount used, in the source ingredient's own unit
   costAtUse            Int                   @map("cost_at_use") // unit cost * quantity, snapshotted
 
@@ -539,13 +554,16 @@ model PreparationLog {
 // TransactionIngredient.costAtUse, so a repacked item's usage history
 // shows real cost traceability, not just quantity.
 model PreparationLogIngredient {
-  id           String         @id @default(uuid())
-  log          PreparationLog @relation(fields: [logId], references: [id], onDelete: Cascade)
-  logId        String         @map("log_id")
-  packedStock   PackedStock   @relation(fields: [packedStockId], references: [id])
-  packedStockId String        @map("packed_stock_id")
-  quantity     Float          // packs consumed
-  costAtUse    Int            @default(0) @map("cost_at_use")
+  id              String                   @id @default(uuid())
+  log             PreparationLog           @relation(fields: [logId], references: [id], onDelete: Cascade)
+  logId           String                   @map("log_id")
+  sourceType      PrepIngredientSourceType @default(REPACKED) @map("source_type")
+  packedStock     PackedStock?             @relation(fields: [packedStockId], references: [id])
+  packedStockId   String?                  @map("packed_stock_id")
+  rawIngredient   RawIngredient?           @relation(fields: [rawIngredientId], references: [id])
+  rawIngredientId String?                  @map("raw_ingredient_id")
+  quantity        Float                    // packs consumed if packedStock, or base satuan if rawIngredient
+  costAtUse       Int                      @default(0) @map("cost_at_use")
 
   @@map("preparation_log_ingredients")
 }
@@ -605,6 +623,10 @@ model TransactionIngredient {
   packedStockId        String?                @map("packed_stock_id")
   preparedIngredient   PreparedIngredient?    @relation(fields: [preparedIngredientId], references: [id])
   preparedIngredientId String?                @map("prepared_ingredient_id")
+  repackedItem         RepackedItem?          @relation(fields: [repackedItemId], references: [id], onDelete: SetNull)
+  repackedItemId       String?                @map("repacked_item_id")
+  rawIngredient        RawIngredient?         @relation(fields: [rawIngredientId], references: [id], onDelete: SetNull)
+  rawIngredientId      String?                @map("raw_ingredient_id")
   quantity             Float                  @default(0) // amount consumed (MenuIngredient.quantity × Transaction.quantity), for usage-history traceability
   costGroup            RawIngredientCostGroup @map("cost_group")
   costAtUse            Int                    @map("cost_at_use") // this ingredient's share of the transaction's cogsAmount
@@ -861,8 +883,10 @@ model RepackedItem {
   /// enforced explicitly in deleteRepackedItem instead of by the
   /// database — otherwise deleting one would silently orphan its
   /// history rather than refusing. Deactivate it instead.
-  packedStocks PackedStock[]
-  prepItemUses PrepItemIngredient[]
+  packedStocks           PackedStock[]
+  prepItemUses           PrepItemIngredient[]
+  menuIngredients        MenuIngredient[]
+  transactionIngredients TransactionIngredient[]
 
   // The same source item can be repacked at several sizes ("200 g"
   // and "500 g" bags of the same beans), and the same pack name can
@@ -919,18 +943,17 @@ model PrepItem {
   @@map("prep_items")
 }
 
-/// Pure join row — a prep item's ingredient list. No quantity column:
-/// one line means "one pack of this repacked item", and that pack's
-/// own size is the quantity (same rule the Add Prep Items modal shows,
-/// which has no per-ingredient qty field).
 model PrepItemIngredient {
-  id             String       @id @default(uuid())
-  prepItem       PrepItem     @relation(fields: [prepItemId], references: [id], onDelete: Cascade)
-  prepItemId     String       @map("prep_item_id")
-  repackedItem   RepackedItem @relation(fields: [repackedItemId], references: [id], onDelete: Restrict)
-  repackedItemId String       @map("repacked_item_id")
+  id              String                   @id @default(uuid())
+  prepItem        PrepItem                 @relation(fields: [prepItemId], references: [id], onDelete: Cascade)
+  prepItemId      String                   @map("prep_item_id")
+  sourceType      PrepIngredientSourceType @default(REPACKED) @map("source_type")
+  repackedItem    RepackedItem?            @relation(fields: [repackedItemId], references: [id], onDelete: Restrict)
+  repackedItemId  String?                  @map("repacked_item_id")
+  rawIngredient   RawIngredient?           @relation(fields: [rawIngredientId], references: [id], onDelete: Restrict)
+  rawIngredientId String?                  @map("raw_ingredient_id")
+  quantity        Float                    @default(1)
 
-  @@unique([prepItemId, repackedItemId])
   @@map("prep_item_ingredients")
 }
 

@@ -127,9 +127,14 @@ function itemPayload(form: NewPrepItemForm) {
   return {
     name: form.name,
     prepCategoryId: form.prepCategoryId,
-    // Empty rows are placeholders for ingredients the user added but
-    // never picked — dropped here rather than rejected.
-    repackedItemIds: form.repackedItemIds.filter(Boolean),
+    ingredients: form.ingredients
+      .filter((i) => Boolean(i.itemId))
+      .map((i) => ({
+        sourceType: i.sourceType,
+        repackedItemId: i.sourceType === "REPACKED" ? i.itemId : null,
+        rawIngredientId: i.sourceType === "RAW" ? i.itemId : null,
+        quantity: Number(i.quantity) || 1,
+      })),
     status: form.status,
   };
 }

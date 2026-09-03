@@ -77,7 +77,12 @@ export default function MenuDetailModal({
                 <div>
                   <p className="font-medium text-parang-text">{mi.namaBahan}</p>
                   <p className="text-xs text-parang-subtle">
-                    {mi.sourceType === "PACKED" ? "Pack" : "Prep"} · {mi.quantity} {mi.satuan}
+                    {mi.sourceType === "RAW"
+                      ? "Stock"
+                      : mi.sourceType === "REPACKED" || mi.sourceType === "PACKED"
+                      ? "Repack"
+                      : "Prep"}{" "}
+                    · {mi.quantity} {mi.satuan}
                   </p>
                 </div>
                 <p className="font-mono text-parang-text">{formatRupiah(mi.costAtUse)}</p>

@@ -6,7 +6,7 @@ import {
   computeProfitability,
   preparedUnitCostOf,
 } from "../utils/recipeCost";
-import { prepItemCosts } from "../utils/costing";
+import { prepItemCosts, repackedItemCosts, stockItemCosts } from "../utils/costing";
 
 /** Distinguishes "the caller sent an unusable recipe" (400) from a real
  * server fault (500) — buildIngredientRows throws for both a rejected
@@ -14,7 +14,7 @@ import { prepItemCosts } from "../utils/costing";
 function isRecipeInputError(error: unknown): boolean {
   return (
     error instanceof Error &&
-    (error.message.includes("can only use Prep Items") || error.message.includes("not found"))
+    (error.message.includes("not found") || error.message.includes("ingredient"))
   );
 }
 
@@ -24,6 +24,37 @@ export const menuInclude = {
   productCategory: { select: { id: true, name: true } },
   ingredients: {
     include: {
+      rawIngredient: {
+        select: {
+          id: true,
+          namaBahan: true,
+          satuan: true,
+          pricePerUnit: true,
+          planningUnit: true,
+          weightPerPack: true,
+          stok: true,
+          hargaBeli: true,
+        },
+      },
+      repackedItem: {
+        select: {
+          id: true,
+          name: true,
+          packSize: true,
+          sourceIngredient: {
+            select: {
+              id: true,
+              namaBahan: true,
+              satuan: true,
+              stok: true,
+              pricePerUnit: true,
+              planningUnit: true,
+              weightPerPack: true,
+              hargaBeli: true,
+            },
+          },
+        },
+      },
       packedStock: {
         select: {
           id: true,
@@ -50,6 +81,15 @@ export const menuInclude = {
               name: true,
               ingredients: {
                 include: {
+                  rawIngredient: {
+                    select: {
+                      stok: true,
+                      pricePerUnit: true,
+                      planningUnit: true,
+                      weightPerPack: true,
+                      hargaBeli: true,
+                    },
+                  },
                   repackedItem: {
                     select: {
                       packSize: true,
@@ -120,65 +160,71 @@ function computeWasteBuffer(
  */
 export function serializeMenu(menu: any) {
   const ingredients = menu.ingredients.map((mi: any) => {
-    // Defensive: a recipe row can end up pointing at a PackedStock/
-    // PreparedIngredient that no longer exists (the FK is nullable and
-    // Prisma's default action on the parent's delete is SetNull, not
-    // Restrict, unless the schema says so explicitly) — treat a
-    // "dangling" row as zero-cost/unnamed rather than crashing the
-    // whole menu (and everything that serializes it: Dashboard, Sales
-    // Log, Sales Import) over one bad row.
+    // Defensive: a recipe row can end up pointing at a source that no
+    // longer exists — treat a "dangling" row as zero-cost/unnamed rather
+    // than crashing the whole menu over one bad row.
     const missingSource =
-      mi.sourceType === "PACKED" ? !mi.packedStock : !mi.preparedIngredient;
+      mi.sourceType === "RAW"
+        ? !mi.rawIngredient
+        : mi.sourceType === "REPACKED"
+        ? !mi.repackedItem
+        : mi.sourceType === "PACKED"
+        ? !mi.packedStock
+        : !mi.preparedIngredient;
 
-    // Level 4: a PREPARED row costs at its Prep Item's derived
-    // per-base-unit cost (prep item → repacked items → stock list), so
-    // a Stock List price edit flows all the way through to every
-    // product on the next read. Falls back to the pool's own
-    // weighted-average basis only for legacy pools with no Prep Item
-    // behind them. PACKED rows can no longer be created (see
-    // buildIngredientRows) but are still costed for old recipes.
-    const prep = mi.preparedIngredient?.prepItem
-      ? prepItemCosts(mi.preparedIngredient.prepItem)
-      : null;
+    let referenceCostAtUse = 0;
+    let currentCostAtUse = 0;
+    let namaBahan = "(ingredient removed)";
+    let satuan = "";
 
-    // Products are priced on REFERENCE cost — Stock List's planned
-    // price — so a recipe's costing stays stable and quotable instead
-    // of moving with every purchase. The actual purchase-derived cost
-    // is still computed, but only as a comparison figure.
-    const referenceCostAtUse =
-      missingSource || !prep ? 0 : Math.round(prep.referenceCostPerBaseUnit * mi.quantity);
+    if (!missingSource) {
+      if (mi.sourceType === "RAW") {
+        const costs = stockItemCosts(mi.rawIngredient);
+        referenceCostAtUse = Math.round(costs.reference * mi.quantity);
+        currentCostAtUse = Math.round(costs.current * mi.quantity);
+        namaBahan = mi.rawIngredient.namaBahan;
+        satuan = mi.rawIngredient.satuan;
+      } else if (mi.sourceType === "REPACKED") {
+        const costs = repackedItemCosts(mi.repackedItem);
+        referenceCostAtUse = Math.round(costs.reference * mi.quantity);
+        currentCostAtUse = Math.round(costs.current * mi.quantity);
+        namaBahan = mi.repackedItem.name;
+        satuan = "pack";
+      } else if (mi.sourceType === "PACKED") {
+        const costs = stockItemCosts(mi.packedStock.sourceIngredient);
+        referenceCostAtUse = Math.round(costs.reference * mi.quantity);
+        currentCostAtUse = computeIngredientCost(mi.packedStock.sourceIngredient, mi.quantity);
+        namaBahan = `${mi.packedStock.sourceIngredient?.namaBahan ?? ""} — ${mi.packedStock.packName}`;
+        satuan = mi.packedStock.weightUnit;
+      } else {
+        // PREPARED
+        const prep = mi.preparedIngredient?.prepItem
+          ? prepItemCosts(mi.preparedIngredient.prepItem)
+          : null;
+        referenceCostAtUse = prep
+          ? Math.round(prep.referenceCostPerBaseUnit * mi.quantity)
+          : 0;
+        currentCostAtUse = prep
+          ? Math.round(prep.costPerBaseUnit * mi.quantity)
+          : Math.round(preparedUnitCostOf(mi.preparedIngredient) * mi.quantity);
+        namaBahan = mi.preparedIngredient?.name ?? "(ingredient removed)";
+        satuan = mi.preparedIngredient?.satuan ?? "";
+      }
+    }
 
-    const currentCostAtUse = missingSource
-      ? 0
-      : mi.sourceType === "PACKED"
-      ? computeIngredientCost(mi.packedStock.sourceIngredient, mi.quantity)
-      : prep
-      ? Math.round(prep.costPerBaseUnit * mi.quantity)
-      : Math.round(preparedUnitCostOf(mi.preparedIngredient) * mi.quantity);
-
-    // What the recipe is costed at: reference, falling back to actual
-    // for legacy PACKED rows that have no Prep Item behind them.
-    const liveCostAtUse = prep ? referenceCostAtUse : currentCostAtUse;
+    const liveCostAtUse = referenceCostAtUse || currentCostAtUse;
 
     return {
       referenceCostAtUse,
       currentCostAtUse,
       id: mi.id,
       sourceType: mi.sourceType,
-      // Whichever of these two ids is non-null matches sourceType —
-      // the frontend picks the right one to look up namaBahan/satuan.
       packedStockId: mi.packedStockId,
       preparedIngredientId: mi.preparedIngredientId,
-      namaBahan: missingSource
-        ? "(ingredient removed)"
-        : mi.sourceType === "PACKED"
-        ? `${mi.packedStock?.sourceIngredient?.namaBahan} — ${mi.packedStock?.packName}`
-        : mi.preparedIngredient?.name,
-      satuan: missingSource
-        ? ""
-        : mi.sourceType === "PACKED"
-        ? mi.packedStock?.weightUnit
-        : mi.preparedIngredient?.satuan,
+      repackedItemId: mi.repackedItemId,
+      rawIngredientId: mi.rawIngredientId,
+      namaBahan,
+      satuan,
       quantity: mi.quantity,
       costAtUse: liveCostAtUse,
     };
@@ -227,39 +273,18 @@ export function serializeMenu(menu: any) {
 
 /**
  * Builds recipe ingredient rows for create/update, resolving each row
- * against EITHER the PackedStock pool (Repacked Stock) or the
- * PreparedIngredient pool (Prep Log outputs) depending on
- * `sourceType` — a RawIngredient can never be picked directly, per
- * "it is not allowed to type an ingredient that are not on the Prep
- * Log and Repacked Stock datas." Throws if a referenced ingredient of
- * either type doesn't exist.
- *
- * `quantity` is in the source's own unit — a PackedStock's
- * `weightUnit`, or a PreparedIngredient's `satuan` — NOT a pack count,
- * so a recipe reads naturally ("30 mL of Milk"); the pack-count
- * conversion only happens at consumption time (see transactionStock.ts).
- * A PACKED row's cost uses the pack's source RawIngredient's current
- * unit cost, same as the live preview in the New Product modal.
+ * against Stock List (RAW), Repacked Items (REPACKED), Prep Items
+ * (PREPARED), or legacy Repacked Stock (PACKED).
  */
 async function buildIngredientRows(
-  rows: { sourceType: "PACKED" | "PREPARED"; ingredientId: string; quantity: number }[]
+  rows: { sourceType: "PACKED" | "PREPARED" | "REPACKED" | "RAW"; ingredientId: string; quantity: number }[]
 ) {
-  // Products may only be built from Prep Items. Repacked Stock and
-  // Stock List items are no longer selectable — enforced here, not
-  // just hidden in the modal, so the rule holds for any caller. Old
-  // recipes that already contain PACKED rows still read and cost fine.
-  if (rows.some((r) => r.sourceType !== "PREPARED")) {
-    throw new Error(
-      "Product recipes can only use Prep Items — Stock List items and Repacked Stock are not selectable."
-    );
-  }
-
   const packedIds = rows.filter((r) => r.sourceType === "PACKED").map((r) => r.ingredientId);
-  const preparedIds = rows
-    .filter((r) => r.sourceType === "PREPARED")
-    .map((r) => r.ingredientId);
+  const preparedIds = rows.filter((r) => r.sourceType === "PREPARED").map((r) => r.ingredientId);
+  const repackedIds = rows.filter((r) => r.sourceType === "REPACKED").map((r) => r.ingredientId);
+  const rawIds = rows.filter((r) => r.sourceType === "RAW").map((r) => r.ingredientId);
 
-  const [packedStocks, preparedIngredients] = await Promise.all([
+  const [packedStocks, preparedIngredients, repackedItems, rawIngredients] = await Promise.all([
     packedIds.length
       ? prisma.packedStock.findMany({
           where: { id: { in: packedIds } },
@@ -269,11 +294,53 @@ async function buildIngredientRows(
     preparedIds.length
       ? prisma.preparedIngredient.findMany({ where: { id: { in: preparedIds } } })
       : [],
+    repackedIds.length
+      ? prisma.repackedItem.findMany({
+          where: { id: { in: repackedIds } },
+          include: { sourceIngredient: true },
+        })
+      : [],
+    rawIds.length
+      ? prisma.rawIngredient.findMany({ where: { id: { in: rawIds } } })
+      : [],
   ]);
+
   const packedById = new Map(packedStocks.map((p) => [p.id, p]));
   const preparedById = new Map(preparedIngredients.map((i) => [i.id, i]));
+  const repackedById = new Map(repackedItems.map((r) => [r.id, r]));
+  const rawById = new Map(rawIngredients.map((r) => [r.id, r]));
 
   const built = rows.map((row) => {
+    if (row.sourceType === "RAW") {
+      const raw = rawById.get(row.ingredientId);
+      if (!raw) throw new Error(`Stock list item ${row.ingredientId} not found`);
+      const costs = stockItemCosts(raw);
+      return {
+        sourceType: "RAW" as const,
+        packedStockId: null,
+        preparedIngredientId: null,
+        repackedItemId: null,
+        rawIngredientId: raw.id,
+        quantity: row.quantity,
+        costAtUse: Math.round(costs.reference * row.quantity),
+      };
+    }
+
+    if (row.sourceType === "REPACKED") {
+      const repacked = repackedById.get(row.ingredientId);
+      if (!repacked) throw new Error(`Repacked item ${row.ingredientId} not found`);
+      const costs = repackedItemCosts(repacked);
+      return {
+        sourceType: "REPACKED" as const,
+        packedStockId: null,
+        preparedIngredientId: null,
+        repackedItemId: repacked.id,
+        rawIngredientId: null,
+        quantity: row.quantity,
+        costAtUse: Math.round(costs.reference * row.quantity),
+      };
+    }
+
     if (row.sourceType === "PACKED") {
       const packedStock = packedById.get(row.ingredientId);
       if (!packedStock) {
@@ -283,6 +350,8 @@ async function buildIngredientRows(
         sourceType: "PACKED" as const,
         packedStockId: packedStock.id,
         preparedIngredientId: null,
+        repackedItemId: null,
+        rawIngredientId: null,
         quantity: row.quantity,
         costAtUse: computeIngredientCost(packedStock.sourceIngredient, row.quantity),
       };
@@ -296,6 +365,8 @@ async function buildIngredientRows(
       sourceType: "PREPARED" as const,
       packedStockId: null,
       preparedIngredientId: ingredient.id,
+      repackedItemId: null,
+      rawIngredientId: null,
       quantity: row.quantity,
       costAtUse: Math.round(preparedUnitCostOf(ingredient) * row.quantity),
     };
