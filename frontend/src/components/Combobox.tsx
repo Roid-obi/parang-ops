@@ -62,8 +62,14 @@ export default function Combobox({
       return;
     }
     const match = options.find((o) => o.value === value);
-    setQuery(match ? match.label : "");
-  }, [value, options]);
+    if (match) {
+      setQuery(match.label);
+    } else if (allowCustom) {
+      setQuery(value);
+    } else {
+      setQuery("");
+    }
+  }, [value, options, allowCustom]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
