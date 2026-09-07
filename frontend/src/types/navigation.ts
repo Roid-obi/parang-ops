@@ -37,6 +37,8 @@ export type DatabaseTab =
   | "products"
   | "suppliers"
   | "preparation-log"
+  | "usage-log"
+  | "waste-log"
   | "staff"
   | "attendance"
   | "clean-up-log";

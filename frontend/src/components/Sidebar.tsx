@@ -18,6 +18,8 @@ import {
   Brush,
   LogOut,
   Snowflake,
+  TrendingDown,
+  FileMinus,
 } from "lucide-react";
 import { DatabaseTab } from "../types/navigation";
 import { useAuth } from "../context/AuthContext";
@@ -72,6 +74,8 @@ const INVENTORY_LEAVES: Leaf[] = [
   { key: "stock-purchase", icon: <ShoppingCart className="w-4 h-4" />, label: "Stock Purchases" },
   { key: "repacked-stock", icon: <Package className="w-4 h-4" />, label: "Repacked Stock" },
   { key: "preparation-log", icon: <ClipboardList className="w-4 h-4" />, label: "Preparation Log" },
+  { key: "usage-log", icon: <FileMinus className="w-4 h-4" />, label: "Usage Log" },
+  { key: "waste-log", icon: <TrendingDown className="w-4 h-4" />, label: "Waste Log" },
 ];
 
 const STAFF_LEAVES: Leaf[] = [
