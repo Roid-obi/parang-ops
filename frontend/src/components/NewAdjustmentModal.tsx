@@ -14,7 +14,7 @@ interface Props {
 }
 
 export default function NewAdjustmentModal({ category, onClose, onSaved }: Props) {
-  const { user } = useAuth();
+  const { staff } = useAuth();
   const [saving, setSaving] = useState(false);
   
   const [itemType, setItemType] = useState<InventoryItemType>("RAW");
@@ -58,7 +58,7 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
         itemId,
         quantity: Number(quantity),
         reason: reason.trim(),
-        recordedBy: user?.name || "Unknown Staff",
+        recordedBy: staff?.fullName || "Unknown Staff",
       };
       await createAdjustment(payload);
       onSaved();
