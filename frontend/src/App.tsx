@@ -10,6 +10,8 @@ import PreparationLogPage from "./pages/PreparationLog";
 import TeamAttendancePage from "./pages/TeamAttendance";
 import CleanUpLogPage from "./pages/CleanUpLog";
 import DashboardPage from "./pages/Dashboard";
+import UsageLogPage from "./pages/UsageLog";
+import WasteLogPage from "./pages/WasteLog";
 import PinGate from "./components/PinGate";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { DatabaseTab } from "./types/navigation";
@@ -49,6 +51,10 @@ function AppContent() {
       return <CleanUpLogPage onNavigateTab={setActiveTab} />;
     case "sales-log":
       return <SalesLogPage onNavigateTab={setActiveTab} />;
+    case "usage-log":
+      return <UsageLogPage onNavigateTab={setActiveTab} />;
+    case "waste-log":
+      return <WasteLogPage onNavigateTab={setActiveTab} />;
     case "dashboard":
     default:
       return <DashboardPage onNavigateTab={setActiveTab} />;
