@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
-import Sidebar from "../components/Sidebar";
 import TopBar from "../components/TopBar";
 import PageHeader from "../components/PageHeader";
 import SupplierTable from "../components/suppliers/SupplierTable";
@@ -168,8 +167,7 @@ export default function SuppliersPage({ onNavigateTab }: SuppliersPageProps) {
   }
 
   return (
-    <div className="flex min-h-screen bg-parang-bg">
-      <Sidebar activePage="suppliers" onNavigate={onNavigateTab} />
+    <>
 
       <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
         <PageHeader>
@@ -298,7 +296,7 @@ export default function SuppliersPage({ onNavigateTab }: SuppliersPageProps) {
           onReset={load}
         />
       )}
-    </div>
+    </>
   );
 }
 

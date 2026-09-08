@@ -1,6 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { ChevronLeft, ChevronRight, History, Plus, Sun, Sunrise, Moon, Calendar } from "lucide-react";
-import Sidebar from "../components/Sidebar";
 import TopBar from "../components/TopBar";
 import CleanUpTaskCard from "../components/CleanUpTaskCard";
 import CompleteTaskModal from "../components/CompleteTaskModal";
@@ -203,8 +202,7 @@ export default function CleanUpLogPage({ onNavigateTab }: CleanUpLogPageProps) {
   }
 
   return (
-    <div className="flex min-h-screen bg-parang-bg">
-      <Sidebar activePage="clean-up-log" onNavigate={onNavigateTab} />
+    <>
 
       <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
         <TopBar
@@ -384,6 +382,6 @@ export default function CleanUpLogPage({ onNavigateTab }: CleanUpLogPageProps) {
           onSelectDate={setSelectedDate}
         />
       )}
-    </div>
+    </>
   );
 }

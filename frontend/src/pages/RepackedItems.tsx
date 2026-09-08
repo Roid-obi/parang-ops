@@ -9,7 +9,6 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import Sidebar from "../components/Sidebar";
 import TopBar from "../components/TopBar";
 import PageHeader from "../components/PageHeader";
 import ExportMenu from "../components/ExportMenu";
@@ -180,8 +179,7 @@ export default function RepackedItemsPage({ onNavigateTab }: RepackedItemsPagePr
   const activeFilterCount = countActiveFilters(filters);
 
   return (
-    <div className="flex min-h-screen bg-parang-bg">
-      <Sidebar activePage="repacked-items" onNavigate={onNavigateTab} />
+    <>
 
       <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
         <PageHeader>
@@ -370,7 +368,7 @@ export default function RepackedItemsPage({ onNavigateTab }: RepackedItemsPagePr
           onReset={load}
         />
       )}
-    </div>
+    </>
   );
 }
 

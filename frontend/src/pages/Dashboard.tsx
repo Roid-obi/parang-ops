@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { Wallet, ShoppingBasket, AlertTriangle, ShieldCheck } from "lucide-react";
-import Sidebar from "../components/Sidebar";
 import TopBar from "../components/TopBar";
 import KPICard from "../components/KPICard";
 import ChartCard from "../components/ChartCard";
@@ -254,8 +253,7 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
   }, [watchlist, watchlistPage]);
 
   return (
-    <div className="flex min-h-screen bg-parang-bg">
-      <Sidebar activePage="dashboard" onNavigate={onNavigateTab} />
+    <>
 
       <main className="min-w-0 flex-1 animate-fade-in-up px-10 py-8">
         <TopBar
@@ -668,6 +666,6 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
           />
         )}
       </main>
-    </div>
+    </>
   );
 }

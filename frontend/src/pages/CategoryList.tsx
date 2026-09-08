@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { Search, SlidersHorizontal, Plus, ChevronLeft, ChevronRight, Pencil, Trash2, RotateCcw } from "lucide-react";
-import Sidebar from "../components/Sidebar";
 import TopBar, { TopBarPortal } from "../components/TopBar";
 import ExportMenu from "../components/ExportMenu";
 import CategoryFilterPanel from "../components/CategoryFilterPanel";
@@ -103,8 +102,7 @@ export default function CategoryListPage({ onNavigateTab }: CategoryListPageProp
   const [resetModalOpen, setResetModalOpen] = useState(false);
 
   return (
-    <div className="flex min-h-screen bg-parang-bg">
-      <Sidebar activePage="category-list" onNavigate={onNavigateTab} />
+    <>
 
       <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
         <TopBar
@@ -180,7 +178,7 @@ export default function CategoryListPage({ onNavigateTab }: CategoryListPageProp
           onReset={() => window.location.reload()}
         />
       )}
-    </div>
+    </>
   );
 }
 

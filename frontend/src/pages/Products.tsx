@@ -9,7 +9,6 @@ import {
   TrendingUp,
   RotateCcw,
 } from "lucide-react";
-import Sidebar from "../components/Sidebar";
 import TopBar from "../components/TopBar";
 import PageHeader from "../components/PageHeader";
 import MenuCard from "../components/MenuCard";
@@ -161,8 +160,7 @@ export default function ProductsPage({ onNavigateTab }: ProductsPageProps) {
   }
 
   return (
-    <div className="flex min-h-screen bg-parang-bg">
-      <Sidebar activePage="products" onNavigate={onNavigateTab} />
+    <>
 
       <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
         {/* Top bar */}
@@ -355,7 +353,7 @@ export default function ProductsPage({ onNavigateTab }: ProductsPageProps) {
           onReset={() => loadMenus()}
         />
       )}
-    </div>
+    </>
   );
 }
 

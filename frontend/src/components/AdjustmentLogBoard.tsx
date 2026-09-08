@@ -1,6 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
 import { Search, RotateCcw, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
-import Sidebar from "./Sidebar";
 import TopBar from "./TopBar";
 import PageHeader from "./PageHeader";
 import ExportMenu from "./ExportMenu";
@@ -124,8 +123,7 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
   };
 
   return (
-    <div className="flex min-h-screen bg-parang-bg">
-      <Sidebar activePage={activePage} onNavigate={onNavigateTab} />
+    <>
 
       <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
         <PageHeader>
@@ -248,6 +246,6 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
           onSaved={load} 
         />
       )}
-    </div>
+    </>
   );
 }
