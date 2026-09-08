@@ -1,14 +1,19 @@
 import { CategoryStatus } from "./category";
 
-/** One ingredient line — a Repacked Item, with the pack size that
- * counts as its quantity. Both name and qty are read live off the
- * repacked item, never copied. */
+export type PrepIngredientSourceType = "REPACKED" | "RAW";
+
+/** One ingredient line — a Repacked Item or a Stock List item. */
 export interface PrepItemIngredient {
-  id: string; // the RepackedItem's own id
+  id: string; // the line id
+  sourceType: PrepIngredientSourceType;
+  repackedItemId: string | null;
+  rawIngredientId: string | null;
   name: string;
-  qty: number;
+  qty: number; // total quantity in recipe (in unit)
+  packCount?: number;
+  packSize?: number;
   unit: string;
-  /** This line's contribution to the recipe cost (level 2 figures). */
+  /** This line's contribution to the recipe cost (level 2 or 1 figures). */
   referenceCost: number;
   currentCost: number;
 }
@@ -16,11 +21,6 @@ export interface PrepItemIngredient {
 /**
  * Master Data › Prep Items — the RECIPE for a prep batch, not an actual
  * batch (that's Preparation Log).
- *
- * `outputQty` and `baseUnit` are server-derived: the sum of the
- * ingredients' pack sizes, in the first ingredient's unit. Neither is
- * stored or editable — the modal shows Output Qty as a read-only
- * running total.
  */
 export interface PrepItem {
   id: string;
@@ -62,19 +62,41 @@ export interface PrepItemDetail extends PrepItem {
   history: PrepHistoryEntry[];
 }
 
+export interface NewPrepItemIngredientRow {
+  rowId: string;
+  sourceType: PrepIngredientSourceType;
+  itemId: string; // repackedItemId or rawIngredientId
+  quantity: string;
+}
+
+let rowCounter = 0;
+export function nextPrepItemRowId() {
+  rowCounter += 1;
+  return `prep-row-${rowCounter}`;
+}
+
+export function emptyPrepIngredientRow(
+  sourceType: PrepIngredientSourceType = "REPACKED"
+): NewPrepItemIngredientRow {
+  return {
+    rowId: nextPrepItemRowId(),
+    sourceType,
+    itemId: "",
+    quantity: "1",
+  };
+}
+
 export interface NewPrepItemForm {
   prepCategoryId: string;
   name: string;
-  /** One entry per "Add Another Item" row. "" means an empty row the
-   * user hasn't picked yet — filtered out on submit. */
-  repackedItemIds: string[];
+  ingredients: NewPrepItemIngredientRow[];
   status: CategoryStatus;
 }
 
 export const EMPTY_PREP_ITEM_FORM: NewPrepItemForm = {
   prepCategoryId: "",
   name: "",
-  repackedItemIds: [""],
+  ingredients: [emptyPrepIngredientRow("REPACKED")],
   status: "ACTIVE",
 };
 
@@ -82,15 +104,18 @@ export interface PrepItemFilterState {
   status: CategoryStatus[];
   prepCategoryId: string;
   repackedItemId: string;
+  rawIngredientId?: string;
 }
 
 export const EMPTY_PREP_ITEM_FILTERS: PrepItemFilterState = {
   status: [],
   prepCategoryId: "",
   repackedItemId: "",
+  rawIngredientId: "",
 };
 
 export interface PrepItemFilterOptions {
   categories: { id: string; name: string }[];
   repackedItems: { id: string; name: string }[];
+  rawIngredients?: { id: string; namaBahan: string }[];
 }

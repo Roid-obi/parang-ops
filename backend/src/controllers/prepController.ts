@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
-import { prepItemCosts, repackedItemCosts } from "../utils/costing";
+import { prepItemCosts, repackedItemCosts, stockItemCosts } from "../utils/costing";
 
 const VALID_STATUSES = ["ACTIVE", "INACTIVE"];
 const PREP_ITEMS_RESET_PHRASE = "confirm reset prep items";
@@ -207,37 +207,65 @@ const PREP_ITEM_INCLUDE = {
           },
         },
       },
+      rawIngredient: {
+        select: {
+          id: true,
+          namaBahan: true,
+          satuan: true,
+          stok: true,
+          pricePerUnit: true,
+          planningUnit: true,
+          weightPerPack: true,
+          hargaBeli: true,
+        },
+      },
     },
   },
 } as const;
 
 /**
  * Output Qty and Base Unit are DERIVED here, never stored: the total is
- * the sum of the linked repacked items' pack sizes, and the unit is the
- * first ingredient's own base unit.
- *
- * ponytail: mixed-unit recipes (80 mL + 20 gram) sum as plain numbers
- * under the first ingredient's unit — there's no unit-conversion table
- * in this app to do better. Add one if real recipes start mixing
- * weight and volume.
+ * the sum of the linked repacked items' pack sizes and stock list quantities,
+ * and the unit is the first ingredient's own base unit.
  */
 function serializePrepItem(item: any) {
   const ingredients = item.ingredients.map((line: any) => {
-    const cost = repackedItemCosts(line.repackedItem);
-    return {
-      id: line.repackedItem.id,
-      name: line.repackedItem.name,
-      qty: line.repackedItem.packSize,
-      unit: line.repackedItem.sourceIngredient.satuan,
-      // Per-line contribution, so the detail view can show where a
-      // recipe's cost actually comes from.
-      referenceCost: cost.reference,
-      currentCost: cost.current,
-    };
+    if (line.sourceType === "RAW" || (!line.repackedItem && line.rawIngredient)) {
+      const raw = line.rawIngredient;
+      const cost = stockItemCosts(raw);
+      const qty = line.quantity ?? 1;
+      return {
+        id: line.id,
+        sourceType: "RAW" as const,
+        rawIngredientId: raw?.id ?? null,
+        repackedItemId: null,
+        name: raw?.namaBahan ?? "Unknown Item",
+        qty,
+        unit: raw?.satuan ?? "",
+        referenceCost: cost.reference * qty,
+        currentCost: cost.current * qty,
+      };
+    } else {
+      const repacked = line.repackedItem;
+      const cost = repackedItemCosts(repacked);
+      const packs = line.quantity ?? 1;
+      return {
+        id: line.id,
+        sourceType: "REPACKED" as const,
+        repackedItemId: repacked?.id ?? null,
+        rawIngredientId: null,
+        name: repacked?.name ?? "Unknown Repack",
+        qty: (repacked?.packSize ?? 0) * packs,
+        packCount: packs,
+        packSize: repacked?.packSize ?? 0,
+        unit: repacked?.sourceIngredient?.satuan ?? "",
+        referenceCost: cost.reference * packs,
+        currentCost: cost.current * packs,
+      };
+    }
   });
 
-  // Level 3: the whole recipe costed from its Repacked Item lines and,
-  // transitively, from Stock List. Nothing here is stored.
+  // Level 3: the whole recipe costed from its Repacked Item and Raw Ingredient lines.
   const costs = prepItemCosts(item);
 
   return {
@@ -354,7 +382,7 @@ export async function getPrepItemById(req: Request, res: Response) {
 /** Distinct values in use, for the page's Filter panel. */
 export async function getPrepItemFilterOptions(_req: Request, res: Response) {
   try {
-    const [categories, repackedItems] = await Promise.all([
+    const [categories, repackedItems, rawIngredients] = await Promise.all([
       prisma.prepCategory.findMany({
         where: { prepItems: { some: {} } },
         select: { id: true, name: true },
@@ -365,25 +393,87 @@ export async function getPrepItemFilterOptions(_req: Request, res: Response) {
         select: { id: true, name: true },
         orderBy: { name: "asc" },
       }),
+      prisma.rawIngredient.findMany({
+        where: { prepItemUses: { some: {} } },
+        select: { id: true, namaBahan: true },
+        orderBy: { namaBahan: "asc" },
+      }),
     ]);
-    res.json({ categories, repackedItems });
+    res.json({ categories, repackedItems, rawIngredients });
   } catch (error) {
     console.error("getPrepItemFilterOptions error:", error);
     res.status(500).json({ message: "Failed to fetch filter options" });
   }
 }
 
+interface PrepItemIngredientInput {
+  sourceType?: "REPACKED" | "RAW";
+  repackedItemId?: string | null;
+  rawIngredientId?: string | null;
+  quantity?: number;
+}
+
 async function validatePrepItem(body: any) {
   const name = String(body.name ?? "").trim();
   const prepCategoryId = body.prepCategoryId ?? "";
-  const repackedItemIds: string[] = Array.isArray(body.repackedItemIds) ? body.repackedItemIds : [];
+
+  let rawIngredientsList: PrepItemIngredientInput[] = [];
+  if (Array.isArray(body.ingredients) && body.ingredients.length > 0) {
+    rawIngredientsList = body.ingredients;
+  } else if (Array.isArray(body.repackedItemIds) && body.repackedItemIds.length > 0) {
+    rawIngredientsList = body.repackedItemIds.map((id: string) => ({
+      sourceType: "REPACKED",
+      repackedItemId: id,
+      quantity: 1,
+    }));
+  }
 
   if (!name) return { error: "Prep item name is required" };
   if (!prepCategoryId) return { error: "Prep category is required" };
-  if (repackedItemIds.length === 0) return { error: "Pick at least one source repacked item" };
-  if (new Set(repackedItemIds).size !== repackedItemIds.length) {
-    return { error: "The same repacked item can't be added twice" };
+  if (rawIngredientsList.length === 0) return { error: "Pick at least one source ingredient" };
+
+  const parsedIngredients: {
+    sourceType: "REPACKED" | "RAW";
+    repackedItemId: string | null;
+    rawIngredientId: string | null;
+    quantity: number;
+  }[] = [];
+
+  const seenRepacked = new Set<string>();
+  const seenRaw = new Set<string>();
+
+  for (const ing of rawIngredientsList) {
+    const sourceType = ing.sourceType === "RAW" ? "RAW" : "REPACKED";
+    const qty = Number(ing.quantity ?? 1);
+    if (isNaN(qty) || qty <= 0) {
+      return { error: "Ingredient quantity must be a positive number" };
+    }
+
+    if (sourceType === "RAW") {
+      const rawId = ing.rawIngredientId?.trim() ?? "";
+      if (!rawId) return { error: "Stock list ingredient is required for RAW source" };
+      if (seenRaw.has(rawId)) return { error: "The same stock list item can't be added twice" };
+      seenRaw.add(rawId);
+      parsedIngredients.push({
+        sourceType: "RAW",
+        rawIngredientId: rawId,
+        repackedItemId: null,
+        quantity: qty,
+      });
+    } else {
+      const repackedId = ing.repackedItemId?.trim() ?? "";
+      if (!repackedId) return { error: "Repacked item is required for REPACKED source" };
+      if (seenRepacked.has(repackedId)) return { error: "The same repacked item can't be added twice" };
+      seenRepacked.add(repackedId);
+      parsedIngredients.push({
+        sourceType: "REPACKED",
+        repackedItemId: repackedId,
+        rawIngredientId: null,
+        quantity: qty,
+      });
+    }
   }
+
   if (body.status && !VALID_STATUSES.includes(body.status)) {
     return { error: `status must be one of ${VALID_STATUSES.join(", ")}` };
   }
@@ -391,20 +481,37 @@ async function validatePrepItem(body: any) {
   const category = await prisma.prepCategory.findUnique({ where: { id: prepCategoryId } });
   if (!category) return { error: "Prep category not found" };
 
-  const found = await prisma.repackedItem.count({ where: { id: { in: repackedItemIds } } });
-  if (found !== repackedItemIds.length) return { error: "One or more repacked items no longer exist" };
+  if (seenRepacked.size > 0) {
+    const foundRepacked = await prisma.repackedItem.count({
+      where: { id: { in: Array.from(seenRepacked) } },
+    });
+    if (foundRepacked !== seenRepacked.size) {
+      return { error: "One or more repacked items no longer exist" };
+    }
+  }
 
-  return { data: { name, prepCategoryId, repackedItemIds, status: body.status ?? "ACTIVE" } };
+  if (seenRaw.size > 0) {
+    const foundRaw = await prisma.rawIngredient.count({
+      where: { id: { in: Array.from(seenRaw) } },
+    });
+    if (foundRaw !== seenRaw.size) {
+      return { error: "One or more stock list items no longer exist" };
+    }
+  }
+
+  return {
+    data: {
+      name,
+      prepCategoryId,
+      ingredients: parsedIngredients,
+      status: body.status ?? "ACTIVE",
+    },
+  };
 }
 
 /**
  * Every Prep Item owns a stock pool from the moment it exists, at
  * stok 0 — not lazily on its first logged batch.
- *
- * That 1:1-from-birth rule is what lets Products offer "prep items"
- * without a second concept: the pool list IS the prep item list. It
- * also matches Preparation Log's own cards, which show a recipe as
- * "Out of Stock" rather than hiding it until someone preps it once.
  */
 async function ensurePrepStock(
   tx: Prisma.TransactionClient,
@@ -415,8 +522,6 @@ async function ensurePrepStock(
   if (existing) {
     return tx.preparedIngredient.update({
       where: { id: existing.id },
-      // Keep the pool's display fields in step with the recipe; stock
-      // and cost basis are never touched here.
       data: { name: prepItem.name, satuan },
     });
   }
@@ -437,19 +542,37 @@ async function ensurePrepStock(
 
 /** The unit a recipe's output is measured in — its first ingredient's
  * base unit, same rule serializePrepItem uses for `baseUnit`. */
-async function outputUnitFor(tx: Prisma.TransactionClient, repackedItemIds: string[]) {
-  const first = await tx.repackedItem.findUnique({
-    where: { id: repackedItemIds[0] },
-    include: { sourceIngredient: { select: { satuan: true } } },
-  });
-  return first?.sourceIngredient.satuan ?? "unit";
+async function outputUnitFor(
+  tx: Prisma.TransactionClient,
+  ingredients: { sourceType: "REPACKED" | "RAW"; repackedItemId: string | null; rawIngredientId: string | null }[]
+) {
+  const first = ingredients[0];
+  if (!first) return "unit";
+
+  if (first.sourceType === "RAW" && first.rawIngredientId) {
+    const raw = await tx.rawIngredient.findUnique({
+      where: { id: first.rawIngredientId },
+      select: { satuan: true },
+    });
+    return raw?.satuan ?? "unit";
+  }
+
+  if (first.repackedItemId) {
+    const repacked = await tx.repackedItem.findUnique({
+      where: { id: first.repackedItemId },
+      include: { sourceIngredient: { select: { satuan: true } } },
+    });
+    return repacked?.sourceIngredient.satuan ?? "unit";
+  }
+
+  return "unit";
 }
 
 export async function createPrepItem(req: Request, res: Response) {
   try {
     const result = await validatePrepItem(req.body);
     if (result.error) return res.status(400).json({ message: result.error });
-    const { name, prepCategoryId, repackedItemIds, status } = result.data!;
+    const { name, prepCategoryId, ingredients, status } = result.data!;
 
     const created = await prisma.$transaction(async (tx) => {
       const created = await tx.prepItem.create({
@@ -457,12 +580,17 @@ export async function createPrepItem(req: Request, res: Response) {
           name,
           prepCategoryId,
           status,
-          ingredients: { create: repackedItemIds.map((repackedItemId) => ({ repackedItemId })) },
+          ingredients: {
+            create: ingredients.map((ing) => ({
+              sourceType: ing.sourceType,
+              repackedItemId: ing.repackedItemId,
+              rawIngredientId: ing.rawIngredientId,
+              quantity: ing.quantity,
+            })),
+          },
         },
       });
-      await ensurePrepStock(tx, created, await outputUnitFor(tx, repackedItemIds));
-      // Re-read AFTER the pool exists, so the response carries its id —
-      // Products picks a Prep Item but stores that pool's id.
+      await ensurePrepStock(tx, created, await outputUnitFor(tx, ingredients));
       return tx.prepItem.findUniqueOrThrow({
         where: { id: created.id },
         include: PREP_ITEM_INCLUDE,
@@ -480,9 +608,7 @@ export async function createPrepItem(req: Request, res: Response) {
   }
 }
 
-/** Ingredients are replaced wholesale rather than diffed — the list is
- * tiny and carries no data of its own beyond which repacked item it
- * points at, so there's nothing a diff would preserve. */
+/** Ingredients are replaced wholesale rather than diffed */
 export async function updatePrepItem(req: Request, res: Response) {
   try {
     const existing = await prisma.prepItem.findUnique({ where: { id: req.params.id } });
@@ -491,11 +617,12 @@ export async function updatePrepItem(req: Request, res: Response) {
     const result = await validatePrepItem({
       name: req.body.name ?? existing.name,
       prepCategoryId: req.body.prepCategoryId ?? existing.prepCategoryId,
+      ingredients: req.body.ingredients,
       repackedItemIds: req.body.repackedItemIds,
       status: req.body.status ?? existing.status,
     });
     if (result.error) return res.status(400).json({ message: result.error });
-    const { name, prepCategoryId, repackedItemIds, status } = result.data!;
+    const { name, prepCategoryId, ingredients, status } = result.data!;
 
     const updated = await prisma.$transaction(async (tx) => {
       await tx.prepItemIngredient.deleteMany({ where: { prepItemId: req.params.id } });
@@ -505,10 +632,17 @@ export async function updatePrepItem(req: Request, res: Response) {
           name,
           prepCategoryId,
           status,
-          ingredients: { create: repackedItemIds.map((repackedItemId) => ({ repackedItemId })) },
+          ingredients: {
+            create: ingredients.map((ing) => ({
+              sourceType: ing.sourceType,
+              repackedItemId: ing.repackedItemId,
+              rawIngredientId: ing.rawIngredientId,
+              quantity: ing.quantity,
+            })),
+          },
         },
       });
-      await ensurePrepStock(tx, edited, await outputUnitFor(tx, repackedItemIds));
+      await ensurePrepStock(tx, edited, await outputUnitFor(tx, ingredients));
       return tx.prepItem.findUniqueOrThrow({
         where: { id: edited.id },
         include: PREP_ITEM_INCLUDE,

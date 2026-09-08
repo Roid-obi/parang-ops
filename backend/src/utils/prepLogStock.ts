@@ -5,19 +5,27 @@ import { unitCostOf } from "./recipeCost";
 type TxClient = Prisma.TransactionClient;
 
 export interface PrepLogInputBreakdownRow {
-  packedStockId: string;
+  sourceType: "REPACKED" | "RAW";
+  packedStockId?: string;
+  rawIngredientId?: string;
   costAtUse: number;
 }
 
+export interface PrepLogInputRow {
+  sourceType?: "REPACKED" | "RAW";
+  packedStockId?: string;
+  rawIngredientId?: string;
+  quantity: number;
+}
+
 export interface PrepLogInputEffectResult {
-  /** Total Rp cost of the packs consumed by this batch — this is what
+  /** Total Rp cost of the ingredients consumed by this batch — this is what
    * gets credited onto the output PreparedIngredient's totalCostBasis
    * (see prepLogController.ts), implementing weighted-average costing
    * for the prepared pool. */
   totalRawCost: number;
   /** Per-ingredient cost snapshot, persisted onto each
-   * PreparationLogIngredient row (mirrors TransactionIngredient's
-   * costAtUse) so a repacked item's usage history shows real cost,
+   * PreparationLogIngredient row so usage history shows real cost,
    * not just quantity. */
   breakdown: PrepLogInputBreakdownRow[];
   /** The primary (first) input's source RawIngredient — used to
@@ -28,24 +36,16 @@ export interface PrepLogInputEffectResult {
 
 /**
  * Implements the Deduction Rule: decrements each input PackedStock's
- * pack count (`stok`) by the quantity (packs) consumed, and reports
- * the cost consumed (both a total and a per-input breakdown) so the
- * caller can credit it onto the resulting PreparedIngredient and
- * snapshot it per input row.
- *
- * Cost is derived from the pack's SOURCE RawIngredient's current
- * per-unit cost (unitCostOf) × (quantity in packs × weightPerPack)
- * — a repack doesn't transform or re-price anything, so a pack's cost
- * is just its source ingredient's own cost. This only touches
- * PackedStock.stok, never RawIngredient.stok again: the raw ingredient
- * was already deducted once, at repack time.
+ * pack count (`stok`) or RawIngredient's actual `stok` by the quantity consumed,
+ * and reports the cost consumed so the caller can credit it onto the resulting
+ * PreparedIngredient and snapshot it per input row.
  *
  * Direction -1 reverses a previously-applied deduction (used when
  * editing/deleting a log).
  */
 export async function applyPrepLogInputEffect(
   tx: TxClient,
-  inputs: { packedStockId: string; quantity: number }[],
+  inputs: PrepLogInputRow[],
   direction: 1 | -1 = 1
 ): Promise<PrepLogInputEffectResult> {
   let totalRawCost = 0;
@@ -54,29 +54,56 @@ export async function applyPrepLogInputEffect(
     null;
 
   for (const [index, input] of inputs.entries()) {
-    const packedStock = await tx.packedStock.findUnique({
-      where: { id: input.packedStockId },
-      include: { sourceIngredient: { select: { hargaBeli: true, stok: true, stockCategory: true, subKategori: true } } },
-    });
-    if (!packedStock) continue;
+    if (input.sourceType === "RAW" || (!input.packedStockId && input.rawIngredientId)) {
+      const rawIngredient = await tx.rawIngredient.findUnique({
+        where: { id: input.rawIngredientId },
+        select: { id: true, hargaBeli: true, stok: true, stockCategory: true, subKategori: true },
+      });
+      if (!rawIngredient) continue;
 
-    if (index === 0) {
-      primarySourceIngredient = {
-        stockCategory: packedStock.sourceIngredient.stockCategory,
-        subKategori: packedStock.sourceIngredient.subKategori,
-      };
+      if (index === 0) {
+        primarySourceIngredient = {
+          stockCategory: rawIngredient.stockCategory,
+          subKategori: rawIngredient.subKategori,
+        };
+      }
+
+      const unitCost = unitCostOf(rawIngredient);
+      const costAtUse = Math.round(unitCost * input.quantity);
+      totalRawCost += costAtUse;
+      breakdown.push({ sourceType: "RAW", rawIngredientId: input.rawIngredientId, costAtUse });
+
+      const newStok = Math.max(0, rawIngredient.stok - direction * input.quantity);
+      const newHargaBeli = Math.max(0, (rawIngredient.hargaBeli ?? 0) - direction * costAtUse);
+      await tx.rawIngredient.update({
+        where: { id: rawIngredient.id },
+        data: { stok: newStok, hargaBeli: newHargaBeli },
+      });
+    } else if (input.packedStockId) {
+      const packedStock = await tx.packedStock.findUnique({
+        where: { id: input.packedStockId },
+        include: { sourceIngredient: { select: { hargaBeli: true, stok: true, stockCategory: true, subKategori: true } } },
+      });
+      if (!packedStock) continue;
+
+      if (index === 0) {
+        primarySourceIngredient = {
+          stockCategory: packedStock.sourceIngredient.stockCategory,
+          subKategori: packedStock.sourceIngredient.subKategori,
+        };
+      }
+
+      const weightConsumed = input.quantity * packedStock.weightPerPack;
+      const costAtUse = Math.round(unitCostOf(packedStock.sourceIngredient) * weightConsumed);
+      totalRawCost += costAtUse;
+      breakdown.push({ sourceType: "REPACKED", packedStockId: input.packedStockId, costAtUse });
+
+      const newStok = Math.max(0, packedStock.stok - direction * input.quantity);
+      await tx.packedStock.update({
+        where: { id: packedStock.id },
+        data: { stok: newStok },
+      });
     }
-
-    const weightConsumed = input.quantity * packedStock.weightPerPack;
-    const costAtUse = Math.round(unitCostOf(packedStock.sourceIngredient) * weightConsumed);
-    totalRawCost += costAtUse;
-    breakdown.push({ packedStockId: input.packedStockId, costAtUse });
-
-    const newStok = Math.max(0, packedStock.stok - direction * input.quantity);
-    await tx.packedStock.update({
-      where: { id: packedStock.id },
-      data: { stok: newStok },
-    });
   }
 
   return { totalRawCost, breakdown, primarySourceIngredient };

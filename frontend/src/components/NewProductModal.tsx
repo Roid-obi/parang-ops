@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { X, Trash2, Plus, BadgeCheck } from "lucide-react";
+import { X, Trash2, Plus, BadgeCheck, Package, Layers, ChefHat } from "lucide-react";
 import {
   Menu,
   MenuSegment,
@@ -13,8 +13,12 @@ import {
 import { PackedStock } from "../types/packedStock";
 import { PreparedIngredient } from "../types/preparedIngredient";
 import { PrepItem } from "../types/prepItem";
+import { RepackedItem } from "../types/repackedItem";
+import { RawIngredient } from "../types/ingredient";
 import { ProductCategory } from "../types/category";
 import { fetchAllPrepItems } from "../api/prep";
+import { fetchAllRepackedItems } from "../api/repackedItems";
+import { fetchAllIngredients } from "../api/ingredients";
 import { fetchActiveProductCategories } from "../api/categories";
 import { createMenu, updateMenu } from "../api/menus";
 import Combobox from "./Combobox";
@@ -28,7 +32,7 @@ function nextRowId() {
 }
 
 function emptyRow(): NewMenuIngredientInput {
-  return { rowId: nextRowId(), sourceType: "PACKED", ingredientId: "", quantity: "" };
+  return { rowId: nextRowId(), sourceType: "PREPARED", ingredientId: "", quantity: "" };
 }
 
 const EMPTY_FORM = (): NewMenuForm => ({
@@ -55,7 +59,14 @@ function menuToForm(menu: Menu): NewMenuForm {
       ? menu.ingredients.map((mi) => ({
           rowId: nextRowId(),
           sourceType: mi.sourceType,
-          ingredientId: (mi.sourceType === "PACKED" ? mi.packedStockId : mi.preparedIngredientId) ?? "",
+          ingredientId:
+            (mi.sourceType === "RAW"
+              ? mi.rawIngredientId
+              : mi.sourceType === "REPACKED"
+              ? mi.repackedItemId
+              : mi.sourceType === "PACKED"
+              ? mi.packedStockId
+              : mi.preparedIngredientId) ?? "",
           quantity: String(mi.quantity),
         }))
       : [emptyRow()],
@@ -64,27 +75,6 @@ function menuToForm(menu: Menu): NewMenuForm {
 
 function formatRupiah(value: number) {
   return `Rp ${Math.round(value).toLocaleString("id-ID")}`;
-}
-
-/**
- * A recipe line's unit cost, per base unit of the Prep Item.
- *
- * Products are priced on REFERENCE cost — the planned price from Stock
- * List — not the actual purchase-derived cost, so a product's costing
- * stays stable and quotable rather than moving with every purchase.
- * `currentUnitCostOf` is the actual-cost counterpart, shown alongside
- * for comparison only.
- */
-function unitCostOf(prepItem?: PrepItem): number {
-  return prepItem?.referenceCostPerBaseUnit ?? 0;
-}
-
-function currentUnitCostOf(prepItem?: PrepItem): number {
-  return prepItem?.costPerBaseUnit ?? 0;
-}
-
-function satuanOf(prepItem?: PrepItem): string {
-  return prepItem?.baseUnit ?? "";
 }
 
 /** Mirrors the backend's computeWasteBuffer exactly, so this modal's
@@ -109,11 +99,7 @@ interface NewProductModalProps {
 
 /**
  * The "Create Product" / "Edit Product" modal — recipe ingredients can
- * only come from Repacked Stock (PACKED) or Prep Log outputs
- * (PREPARED); a raw ingredient can never be typed in directly, per
- * "it is not allowed to type an ingredient that are not on the Prep
- * Log and Repacked Stock datas." Type is purely derived from which
- * option was picked, never chosen independently.
+ * draw from Prep Items, Repacked Items, and Stock List.
  */
 export default function NewProductModal({
   onClose,
@@ -126,36 +112,81 @@ export default function NewProductModal({
     menu ? menuToForm(menu) : EMPTY_FORM()
   );
   const [prepItemOptions, setPrepItemOptions] = useState<PrepItem[]>([]);
+  const [repackedOptions, setRepackedOptions] = useState<RepackedItem[]>([]);
+  const [rawOptions, setRawOptions] = useState<RawIngredient[]>([]);
   const [categoryOptions, setCategoryOptions] = useState<ProductCategory[]>([]);
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    // Straight from Master Data › Prep Items — not from Preparation
-    // Log's stock pools. Both lists are 1:1, but reading the recipe
-    // master means a product can be built before any batch has ever
-    // been prepped, and the costs shown are the recipe's own. Recipes
-    // with no pool yet can't be referenced, so they're dropped.
-    fetchAllPrepItems()
-      .then((items) =>
-        setPrepItemOptions(items.filter((i) => i.prepStockId && i.status === "ACTIVE"))
-      )
-      .catch(() => setError("Failed to load Prep Items."))
-      .finally(() => setLoadingOptions(false));
-
-    // Non-fatal on its own — Product Category is optional, so a
-    // failure here just leaves the dropdown showing only "None"
-    // rather than blocking the whole form.
-    fetchActiveProductCategories()
-      .then(setCategoryOptions)
-      .catch(() => {});
+    Promise.all([
+      fetchAllPrepItems()
+        .then((items) =>
+          setPrepItemOptions(items.filter((i) => i.prepStockId && i.status === "ACTIVE"))
+        )
+        .catch(() => console.error("Failed to load Prep Items.")),
+      fetchAllRepackedItems()
+        .then((items) =>
+          setRepackedOptions(items.filter((i) => i.status === "ACTIVE"))
+        )
+        .catch(() => console.error("Failed to load Repacked Items.")),
+      fetchAllIngredients()
+        .then(setRawOptions)
+        .catch(() => console.error("Failed to load Stock List items.")),
+      fetchActiveProductCategories()
+        .then(setCategoryOptions)
+        .catch(() => {}),
+    ]).finally(() => setLoadingOptions(false));
   }, []);
 
-  // Keyed by the POOL id, since that's what a recipe row stores.
   const prepItemByStockId = useMemo(
     () => new Map(prepItemOptions.map((i) => [i.prepStockId!, i])),
     [prepItemOptions]
+  );
+  const repackedById = useMemo(
+    () => new Map(repackedOptions.map((i) => [i.id, i])),
+    [repackedOptions]
+  );
+  const rawById = useMemo(
+    () => new Map(rawOptions.map((i) => [i.id, i])),
+    [rawOptions]
+  );
+
+  const prepOptions = useMemo(
+    () =>
+      prepItemOptions.map((opt) => ({
+        value: opt.prepStockId!,
+        label: opt.name,
+        meta: `${opt.prepCategoryName ?? "—"} · Rp ${Math.round(
+          opt.referenceCostPerBaseUnit
+        ).toLocaleString("id-ID")}/${opt.baseUnit ?? ""}`,
+      })),
+    [prepItemOptions]
+  );
+
+  const repackOptions = useMemo(
+    () =>
+      repackedOptions.map((opt) => ({
+        value: opt.id,
+        label: opt.name,
+        meta: `${opt.packSize} ${opt.baseUnit}/pack · Rp ${Math.round(
+          opt.referenceCostPerUnit
+        ).toLocaleString("id-ID")}/pack`,
+      })),
+    [repackedOptions]
+  );
+
+  const rawOptionsList = useMemo(
+    () =>
+      rawOptions.map((opt) => ({
+        value: opt.id,
+        label: opt.namaBahan,
+        meta: `Stok: ${opt.stok} ${opt.satuan} · Rp ${Math.round(
+          opt.referenceCostPerBaseUnit
+        ).toLocaleString("id-ID")}/${opt.satuan}`,
+      })),
+    [rawOptions]
   );
 
   function updateField<K extends keyof NewMenuForm>(key: K, value: NewMenuForm[K]) {
@@ -178,14 +209,15 @@ export default function NewProductModal({
   function removeRow(rowId: string) {
     setForm((prev) => ({
       ...prev,
-      ingredients: prev.ingredients.filter((row) => row.rowId !== rowId),
+      ingredients:
+        prev.ingredients.length > 1
+          ? prev.ingredients.filter((row) => row.rowId !== rowId)
+          : [emptyRow()],
     }));
   }
 
-  // Live profitability preview — same formulas as the backend's
-  // serializeMenu, so this box updates instantly as the user picks
-  // ingredients, types quantities, edits selling price, or adjusts
-  // the Waste Buffer.
+  // Live profitability preview — calculates reference and current cost
+  // according to each row's source type (Prep, Repack, or Stock List).
   const {
     ingredientCost,
     currentCost,
@@ -196,13 +228,36 @@ export default function NewProductModal({
   } = useMemo(() => {
     let currentTotal = 0;
     const cogs = form.ingredients.reduce((sum, row) => {
-      const prepItem = prepItemByStockId.get(row.ingredientId);
       const quantity = Number(row.quantity);
-      if (!prepItem || !quantity) return sum;
-      currentTotal += currentUnitCostOf(prepItem) * quantity;
-      // Reference cost is the basis every product figure is built on.
-      return sum + unitCostOf(prepItem) * quantity;
+      if (!row.ingredientId || !quantity) return sum;
+
+      let ref = 0;
+      let curr = 0;
+
+      if (row.sourceType === "PREPARED") {
+        const prep = prepItemByStockId.get(row.ingredientId);
+        if (prep) {
+          ref = prep.referenceCostPerBaseUnit;
+          curr = prep.costPerBaseUnit;
+        }
+      } else if (row.sourceType === "RAW") {
+        const raw = rawById.get(row.ingredientId);
+        if (raw) {
+          ref = raw.referenceCostPerBaseUnit;
+          curr = raw.currentCostPerBaseUnit;
+        }
+      } else {
+        const repack = repackedById.get(row.ingredientId);
+        if (repack) {
+          ref = repack.referenceCostPerUnit;
+          curr = repack.currentCostPerUnit;
+        }
+      }
+
+      currentTotal += curr * quantity;
+      return sum + ref * quantity;
     }, 0);
+
     const buffer = computeWasteBuffer(form.wasteBufferMode, form.wasteBufferValue, cogs);
     const total = cogs + buffer;
     const price = Number(form.sellingPrice) || 0;
@@ -216,7 +271,7 @@ export default function NewProductModal({
       margin: marginValue,
       costPercentage: costPct,
     };
-  }, [form.ingredients, form.sellingPrice, form.wasteBufferMode, form.wasteBufferValue, prepItemByStockId]);
+  }, [form.ingredients, form.sellingPrice, form.wasteBufferMode, form.wasteBufferValue, prepItemByStockId, repackedById, rawById]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -294,12 +349,6 @@ export default function NewProductModal({
             </Field>
           </div>
 
-          {/* Segment is no longer asked for — Product Category below is
-              the only grouping a person picks. The underlying
-              Menu.segment column still exists and keeps its default so
-              the Sales Log Net Income/COGS donuts keep working; it just
-              isn't editable from here anymore. */}
-
           <Field
             label="Product Category"
             hint="Optional — Master Data › Category List's own grouping (Category List's Total Products count)."
@@ -317,111 +366,265 @@ export default function NewProductModal({
           <div>
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-semibold uppercase tracking-wide text-parang-subtle">
-                Recipe Ingredients
+                Recipe Ingredients<span className="text-status-low"> *</span>
               </span>
               <span className="text-xs text-parang-subtle">
-                Draws from Repacked Stock and Prep Log outputs only
+                Choose source: Prep Items, Repacked, or Stock List
               </span>
             </div>
             <p className="text-xs text-parang-subtle mb-3">
-              Pastikan satuan (Gram/ML) sesuai dengan stok inventory.
+              Pastikan satuan (Gram/ML/pack) sesuai dengan stok inventory.
             </p>
 
             <div className="space-y-3">
               {form.ingredients.map((row) => {
-                const prepItem = prepItemByStockId.get(row.ingredientId);
-                const rowCost = prepItem
-                  ? unitCostOf(prepItem) * (Number(row.quantity) || 0)
+                let picked: {
+                  name: string;
+                  unit: string;
+                  referenceCost: number;
+                  currentCost: number;
+                  packSize?: number;
+                  baseUnit?: string;
+                } | undefined;
+
+                if (row.sourceType === "PREPARED") {
+                  const prep = prepItemByStockId.get(row.ingredientId);
+                  if (prep) {
+                    picked = {
+                      name: prep.name,
+                      unit: prep.baseUnit ?? "",
+                      referenceCost: prep.referenceCostPerBaseUnit,
+                      currentCost: prep.costPerBaseUnit,
+                    };
+                  }
+                } else if (row.sourceType === "RAW") {
+                  const raw = rawById.get(row.ingredientId);
+                  if (raw) {
+                    picked = {
+                      name: raw.namaBahan,
+                      unit: raw.satuan,
+                      referenceCost: raw.referenceCostPerBaseUnit,
+                      currentCost: raw.currentCostPerBaseUnit,
+                    };
+                  }
+                } else {
+                  // REPACKED or PACKED
+                  const repack = repackedById.get(row.ingredientId);
+                  if (repack) {
+                    picked = {
+                      name: repack.name,
+                      unit: "pack",
+                      referenceCost: repack.referenceCostPerUnit,
+                      currentCost: repack.currentCostPerUnit,
+                      packSize: repack.packSize,
+                      baseUnit: repack.baseUnit,
+                    };
+                  }
+                }
+
+                const rowCost = picked
+                  ? (picked.referenceCost || 0) * (Number(row.quantity) || 0)
                   : 0;
+
+                const isPrep = row.sourceType === "PREPARED";
+                const isRaw = row.sourceType === "RAW";
+                const isRepack = row.sourceType === "REPACKED" || row.sourceType === "PACKED";
+
+                const currentOptions = isPrep
+                  ? prepOptions
+                  : isRaw
+                  ? rawOptionsList
+                  : repackOptions;
+
+                const currentPlaceholder = isPrep
+                  ? "Search prep item…"
+                  : isRaw
+                  ? "Search stock list item…"
+                  : "Search repacked item…";
+
+                const currentEmptyMessage = isPrep
+                  ? "No prep item matches"
+                  : isRaw
+                  ? "No stock list item matches"
+                  : "No repacked item matches";
+
                 return (
                   <div
                     key={row.rowId}
-                    className="flex items-end gap-3 bg-gray-50/60 border border-parang-divider rounded-lg p-3"
+                    className="p-3.5 rounded-lg border border-parang-divider bg-gray-50/50 space-y-2.5"
                   >
-                    <div className="flex-1 min-w-0">
-                      <span className="block text-xs text-parang-subtle mb-1">
-                        Ingredient
-                      </span>
-                      {/* Prep Items only — a product is built from
-                          prepped stock, never straight from a repacked
-                          pack. The PACKED source type still exists so
-                          recipes saved before this rule keep costing
-                          correctly; it just can't be picked anymore. */}
-                      <Combobox
-                        options={prepItemOptions.map((opt) => ({
-                          value: opt.prepStockId!,
-                          label: opt.name,
-                          meta: `${opt.prepCategoryName ?? "—"} · Rp ${Math.round(
-                            opt.referenceCostPerBaseUnit
-                          ).toLocaleString("id-ID")}/${opt.baseUnit ?? ""}`,
-                        }))}
-                        value={row.sourceType === "PREPARED" ? row.ingredientId : ""}
-                        onChange={(id) =>
-                          updateRow(row.rowId, { sourceType: "PREPARED", ingredientId: id })
-                        }
-                        placeholder={loadingOptions ? "Loading…" : "Search prep items…"}
-                        emptyMessage="No prep item matches"
-                        disabled={loadingOptions}
-                      />
+                    {/* Header of Row: Source Type Toggle + Delete Button */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="inline-flex rounded-md p-0.5 bg-gray-200/80">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateRow(row.rowId, { sourceType: "PREPARED", ingredientId: "" })
+                          }
+                          className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors ${
+                            isPrep
+                              ? "bg-white text-parang-text shadow-sm font-semibold"
+                              : "text-parang-subtle hover:text-parang-text"
+                          }`}
+                        >
+                          <ChefHat className="w-3.5 h-3.5 text-accent-primary" />
+                          Prep Item
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateRow(row.rowId, { sourceType: "REPACKED", ingredientId: "" })
+                          }
+                          className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors ${
+                            isRepack
+                              ? "bg-white text-parang-text shadow-sm font-semibold"
+                              : "text-parang-subtle hover:text-parang-text"
+                          }`}
+                        >
+                          <Package className="w-3.5 h-3.5 text-purple-600" />
+                          Repacked
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateRow(row.rowId, { sourceType: "RAW", ingredientId: "" })
+                          }
+                          className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors ${
+                            isRaw
+                              ? "bg-white text-parang-text shadow-sm font-semibold"
+                              : "text-parang-subtle hover:text-parang-text"
+                          }`}
+                        >
+                          <Layers className="w-3.5 h-3.5 text-amber-600" />
+                          Stock List
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => removeRow(row.rowId)}
+                        className="p-2 text-parang-subtle hover:text-status-low shrink-0"
+                        aria-label="Remove ingredient"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
 
-                    <div className="w-24 shrink-0">
-                      <span className="block text-xs text-parang-subtle mb-1">Type</span>
-                      <div
-                        className={`input flex items-center justify-center font-medium ${
-                          row.sourceType === "PREPARED"
-                            ? "bg-info-container text-parang-text"
-                            : "bg-gray-100 text-parang-subtle"
-                        }`}
-                      >
-                        {row.ingredientId ? (row.sourceType === "PACKED" ? "Pack" : "Prep") : "—"}
+                    {/* Columns: Ingredient, Type, Quantity/Vol/Amount, Cost */}
+                    <div className="flex items-end gap-3">
+                      {/* 1. Ingredient Combobox */}
+                      <div className="flex-1 min-w-0">
+                        <span className="block text-xs text-parang-subtle mb-1">
+                          Ingredient
+                        </span>
+                        <Combobox
+                          options={currentOptions}
+                          value={row.ingredientId}
+                          onChange={(v) => updateRow(row.rowId, { ingredientId: v })}
+                          placeholder={
+                            loadingOptions
+                              ? "Loading…"
+                              : isPrep
+                              ? "Search prep items…"
+                              : isRaw
+                              ? "Search stock list items…"
+                              : "Search repacked items…"
+                          }
+                          emptyMessage={
+                            isPrep
+                              ? "No prep item matches"
+                              : isRaw
+                              ? "No stock list item matches"
+                              : "No repacked item matches"
+                          }
+                          disabled={loadingOptions}
+                        />
+                      </div>
+
+                      {/* 2. Type Column */}
+                      <div className="w-24 shrink-0">
+                        <span className="block text-xs text-parang-subtle mb-1">Type</span>
+                        <div
+                          className={`input flex items-center justify-center font-medium ${
+                            !row.ingredientId
+                              ? "bg-gray-100 text-parang-subtle"
+                              : isPrep
+                              ? "bg-info-container text-parang-text"
+                              : isRaw
+                              ? "bg-amber-100 text-amber-900"
+                              : "bg-purple-100 text-purple-900"
+                          }`}
+                        >
+                          {row.ingredientId
+                            ? isPrep
+                              ? "Prep"
+                              : isRaw
+                              ? "Stock"
+                              : "Pack"
+                            : "—"}
+                        </div>
+                      </div>
+
+                      {/* 3. Quantity/Vol/Amount Column */}
+                      <div className="w-48 shrink-0">
+                        <span className="block text-xs text-parang-subtle mb-1">
+                          Quantity/Vol/Amount
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={row.quantity}
+                            onChange={(e) =>
+                              updateRow(row.rowId, { quantity: e.target.value })
+                            }
+                            placeholder="0"
+                            className="input"
+                          />
+                          <span className="text-xs text-parang-subtle font-mono whitespace-nowrap">
+                            {picked?.unit ?? ""}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* 4. Cost Column */}
+                      <div className="w-24 shrink-0 text-right">
+                        <span className="block text-xs text-parang-subtle mb-1">Cost</span>
+                        <p
+                          className="text-sm font-medium text-parang-text font-mono"
+                          title={
+                            picked && !rowCost && row.quantity
+                              ? "This item has no reference price yet — set Price per Unit on its Stock List source."
+                              : undefined
+                          }
+                        >
+                          {rowCost ? formatRupiah(rowCost) : "—"}
+                        </p>
                       </div>
                     </div>
 
-                    <div className="w-48 shrink-0">
-                      <span className="block text-xs text-parang-subtle mb-1">
-                        Quantity/Vol/Amount
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={row.quantity}
-                          onChange={(e) =>
-                            updateRow(row.rowId, { quantity: e.target.value })
-                          }
-                          placeholder="0"
-                          className="input"
-                        />
-                        <span className="text-xs text-parang-subtle font-mono whitespace-nowrap">
-                          {satuanOf(prepItem)}
+                    {/* Calculated Line Info if selected */}
+                    {picked && (
+                      <div className="flex items-center justify-between text-xs text-parang-subtle px-1 pt-1 border-t border-gray-200/60">
+                        <span>
+                          {isRaw ? (
+                            <>
+                              Direct from Stock List: <strong>{row.quantity || 0} {picked.unit}</strong> @ Rp {Math.round(picked.referenceCost).toLocaleString("id-ID")}/{picked.unit}
+                            </>
+                          ) : isPrep ? (
+                            <>
+                              From Prep Items: <strong>{row.quantity || 0} {picked.unit}</strong> @ Rp {Math.round(picked.referenceCost).toLocaleString("id-ID")}/{picked.unit}
+                            </>
+                          ) : (
+                            <>
+                              Repacked Item: <strong>{row.quantity || 0} pack</strong>
+                              {picked.packSize ? ` (${picked.packSize} ${picked.baseUnit}/pack)` : ""} @ Rp {Math.round(picked.referenceCost).toLocaleString("id-ID")}/pack
+                            </>
+                          )}
                         </span>
                       </div>
-                    </div>
-
-                    <div className="w-24 shrink-0 text-right">
-                      <span className="block text-xs text-parang-subtle mb-1">Cost</span>
-                      <p
-                        className="text-sm font-medium text-parang-text font-mono"
-                        title={
-                          prepItem && !rowCost && row.quantity
-                            ? "This prep item's recipe has no reference price yet — set Price per Unit on its Stock List sources."
-                            : undefined
-                        }
-                      >
-                        {rowCost ? formatRupiah(rowCost) : "—"}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => removeRow(row.rowId)}
-                      className="p-2 text-parang-subtle hover:text-status-low shrink-0"
-                      aria-label="Remove ingredient"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    )}
                   </div>
                 );
               })}

@@ -97,6 +97,13 @@ enum RawIngredientCostGroup {
 enum IngredientSourceType {
   PACKED
   PREPARED
+  REPACKED
+  RAW
+}
+
+enum PrepIngredientSourceType {
+  REPACKED
+  RAW
 }
 
 /// 4-tier stock health for a PreparedIngredient card on the merged
@@ -150,9 +157,9 @@ enum DayOfWeek {
 /// clock-in falls into. See backend/src/utils/attendance.ts.
 enum ShiftType {
   MORNING // 06:00–15:00
-  MID_1   // 09:00–18:00
-  MID_2   // 12:00–20:00
-  NIGHT   // 15:00–00:00
+  MID_1 // 09:00–18:00
+  MID_2 // 12:00–20:00
+  NIGHT // 15:00–00:00
 }
 
 enum AttendanceStatus {
@@ -211,10 +218,10 @@ enum CategoryStatus {
 // the Supplier/Item lookup data those flows pick from, never the
 // quantity itself.
 model RawIngredient {
-  id             String             @id @default(uuid())
-  namaBahan      String             @map("nama_bahan")
-  brand          String?
-  kategori       IngredientCategory @default(RAW)
+  id                    String                 @id @default(uuid())
+  namaBahan             String                 @map("nama_bahan")
+  brand                 String?
+  kategori              IngredientCategory     @default(RAW)
   /// Free-form top-level grouping shown as "Category" on the Stock
   /// List table (e.g. "Coffee", "Dairy", "Packaging", "Syrup &
   /// Sauces") — user-managed via a dropdown-plus-add-new control on
@@ -224,8 +231,8 @@ model RawIngredient {
   /// only for backward compatibility, no longer surfaced in the UI)
   /// and from `costGroup` (a fixed 2-value enum that only drives the
   /// Sales Log COGS Ratio donut).
-  stockCategory  String?            @map("stock_category")
-  subKategori    String?            @map("sub_kategori") // e.g. "Roasted Beans", "Sweetener" — shown as "Sub-Category"
+  stockCategory         String?                @map("stock_category")
+  subKategori           String?                @map("sub_kategori") // e.g. "Roasted Beans", "Sweetener" — shown as "Sub-Category"
   /// Optional link into the new Category List master data
   /// (InventoryCategory) — additive and nullable, so every existing
   /// row keeps working unchanged. Distinct from `stockCategory` above
@@ -233,10 +240,10 @@ model RawIngredient {
   /// from Category List's Detail modal / a future Stock List field,
   /// and is what "Total Items" on Category List counts live. Existing
   /// filters/taxonomy on `stockCategory` are untouched.
-  inventoryCategory   InventoryCategory? @relation(fields: [inventoryCategoryId], references: [id], onDelete: Restrict)
-  inventoryCategoryId String?            @map("inventory_category_id")
-  costGroup      RawIngredientCostGroup @default(SYRUPS_INGREDIENTS) @map("cost_group") // drives the COGS Ratio donut breakdown
-  satuan         String             // e.g. "kg", "L", "ml", "ctn" — the WEIGHT/VOLUME unit: always what Actual Stock (`stok`), Repacked Stock, Prep Log, and Product recipes are denominated in, regardless of `planningUnit` below
+  inventoryCategory     InventoryCategory?     @relation(fields: [inventoryCategoryId], references: [id], onDelete: Restrict)
+  inventoryCategoryId   String?                @map("inventory_category_id")
+  costGroup             RawIngredientCostGroup @default(SYRUPS_INGREDIENTS) @map("cost_group") // drives the COGS Ratio donut breakdown
+  satuan                String // e.g. "kg", "L", "ml", "ctn" — the WEIGHT/VOLUME unit: always what Actual Stock (`stok`), Repacked Stock, Prep Log, and Product recipes are denominated in, regardless of `planningUnit` below
   /// Overrides the unit Stock Planned/Trigger Level/Price-per-Unit are
   /// shown and stored in — null means "same as satuan" (the normal
   /// case). Set to "pack" by the "Buying by pack instead?" toggle on
@@ -245,7 +252,7 @@ model RawIngredient {
   /// Actual Stock still has to stay gram-accurate for recipes/costing
   /// to work, so this deliberately does NOT touch `satuan` itself —
   /// only these three planning-side fields.
-  planningUnit   String?            @map("planning_unit")
+  planningUnit          String?                @map("planning_unit")
   /// The physical size of one pack, e.g. 250 — paired with
   /// `weightPerPackUnit` (e.g. "gram"), set alongside `planningUnit`
   /// by the same "Buying by pack instead?" toggle. This IS the stored
@@ -254,46 +261,51 @@ model RawIngredient {
   /// convert a pack-denominated Trigger Level into a real, comparable
   /// threshold against `stok`, whenever `weightPerPackUnit` matches
   /// `satuan` exactly. Both null when `planningUnit` is null.
-  weightPerPack     Float?          @map("weight_per_pack")
+  weightPerPack         Float?                 @map("weight_per_pack")
   /// The unit `weightPerPack` itself is measured in (e.g. "gram",
   /// "mL", "L") — independently selectable from `satuan`, though the
   /// conversion above can only be applied automatically when the two
   /// happen to match; a mismatched unit (e.g. "kg" here vs "gram" on
   /// satuan) is stored as entered but can't be auto-converted without
   /// a general unit-conversion table this app doesn't have.
-  weightPerPackUnit String?         @map("weight_per_pack_unit")
-  stockPlanned   Float              @default(0) @map("stock_planned") // Stock List's monthly target, in `planningUnit ?? satuan` — NOT actual on-hand stock
-  pricePerUnit   Int?               @map("price_per_unit") // Rp per `planningUnit ?? satuan` — Stock List's reference/budget price, NOT the actual cost basis
-  stok           Float              @default(0) // actual on-hand quantity, ALWAYS in `satuan` — only moves via a real PURCHASE/ADJUSTMENT event
-  lowStockThreshold Float           @default(2) @map("low_stock_threshold") // in `planningUnit ?? satuan`, same as stockPlanned
+  weightPerPackUnit     String?                @map("weight_per_pack_unit")
+  stockPlanned          Float                  @default(0) @map("stock_planned") // Stock List's monthly target, in `planningUnit ?? satuan` — NOT actual on-hand stock
+  pricePerUnit          Int?                   @map("price_per_unit") // Rp per `planningUnit ?? satuan` — Stock List's reference/budget price, NOT the actual cost basis
+  stok                  Float                  @default(0) // actual on-hand quantity, ALWAYS in `satuan` — only moves via a real PURCHASE/ADJUSTMENT event
+  lowStockThreshold     Float                  @default(2) @map("low_stock_threshold") // in `planningUnit ?? satuan`, same as stockPlanned
   /// Which unit the number above is currently expressed in — see the
   /// enum's own comment. Defaults to PURCHASE, matching this field's
   /// pre-existing behavior (denominated in planningUnit whenever one
   /// was set).
-  lowStockThresholdUnit LowStockThresholdUnit @default(PURCHASE) @map("low_stock_threshold_unit")
-  hargaBeli      Int?               @map("harga_beli") // Rp cost basis of current `stok` — see model comment
-  tanggalBeli    DateTime?          @map("tanggal_beli") // date of the most recent PURCHASE event
-  dibeliOleh     String?            @map("dibeli_oleh") // who recorded the most recent PURCHASE event
-  supplier       String?            // most recent supplier — set on create or by a Purchase
-  supplierContact String?           @map("supplier_contact")
-  tanggalExpired DateTime?          @map("tanggal_expired")
-  status         StockStatus        @default(IN_STOCK)
-  imageUrl       String?            @map("image_url")
-  createdAt      DateTime           @default(now()) @map("created_at")
-  updatedAt      DateTime           @updatedAt @map("updated_at")
+  lowStockThresholdUnit LowStockThresholdUnit  @default(PURCHASE) @map("low_stock_threshold_unit")
+  hargaBeli             Int?                   @map("harga_beli") // Rp cost basis of current `stok` — see model comment
+  tanggalBeli           DateTime?              @map("tanggal_beli") // date of the most recent PURCHASE event
+  dibeliOleh            String?                @map("dibeli_oleh") // who recorded the most recent PURCHASE event
+  supplier              String? // most recent supplier — set on create or by a Purchase
+  supplierContact       String?                @map("supplier_contact")
+  tanggalExpired        DateTime?              @map("tanggal_expired")
+  status                StockStatus            @default(IN_STOCK)
+  imageUrl              String?                @map("image_url")
+  createdAt             DateTime               @default(now()) @map("created_at")
+  updatedAt             DateTime               @updatedAt @map("updated_at")
 
-  purchaseItems   PurchaseItem[]
-  packedStocks    PackedStock[]
-  stockEvents     RawIngredientStockEvent[]
+  purchaseItems             PurchaseItem[]
+  packedStocks              PackedStock[]
+  stockEvents               RawIngredientStockEvent[]
   /// The NEW normalized Supplier module's link table — deliberately
   /// separate from `supplier`/`supplierContact` above (free strings
   /// set from a Purchase/at creation time). A stock item can be
   /// linked to any number of real Supplier records via this relation;
   /// see SupplierInventory's own comment.
-  supplierLinks   SupplierInventory[]
+  supplierLinks             SupplierInventory[]
   /// Master Data › Repacked Items definitions cut from this item —
   /// see the RepackedItem model's own comment.
-  repackedItems   RepackedItem[]
+  repackedItems             RepackedItem[]
+  prepItemUses              PrepItemIngredient[]
+  preparationLogIngredients PreparationLogIngredient[]
+  menuIngredients           MenuIngredient[]
+  transactionIngredients    TransactionIngredient[]
+  InventoryAdjustment       InventoryAdjustment[]
 
   @@map("raw_ingredients")
 }
@@ -319,7 +331,7 @@ model RawIngredientStockEvent {
   type            StockEventType
   quantityDelta   Float          @map("quantity_delta") // + purchase or positive correction, - negative correction
   costDelta       Int            @default(0) @map("cost_delta") // Rp added to (or removed from) the cost basis
-  note            String?        // supplier info for a purchase, or the reason for an adjustment
+  note            String? // supplier info for a purchase, or the reason for an adjustment
   recordedBy      String         @map("recorded_by")
   createdAt       DateTime       @default(now()) @map("created_at")
 
@@ -347,7 +359,7 @@ model RawIngredientStockEvent {
 // backend/src/utils/recipeCost.ts (preparedUnitCostOf).
 model PreparedIngredient {
   id                String                 @id @default(uuid())
-  name              String                 // e.g. "Simple Syrup (House Blend)", "Cold Brew Concentrate"
+  name              String // e.g. "Simple Syrup (House Blend)", "Cold Brew Concentrate"
   /// The Master Data › Prep Items recipe this stock pool belongs to.
   /// One pool per recipe (@unique) — every Prep Log batch of that
   /// recipe tops up the same pool, which is what the Preparation Log
@@ -362,7 +374,7 @@ model PreparedIngredient {
   /// the stock list data." Mirrors RawIngredient's stockCategory naming.
   stockCategory     String?                @map("stock_category")
   subKategori       String?                @map("sub_kategori")
-  satuan            String                 // output unit, e.g. "L", "ml", "kg"
+  satuan            String // output unit, e.g. "L", "ml", "kg"
   stok              Float                  @default(0)
   lowStockThreshold Float                  @default(2) @map("low_stock_threshold") // the "low stock trigger", editable on the card
   totalCostBasis    Int                    @default(0) @map("total_cost_basis") // Rp value currently embodied in `stok`
@@ -372,17 +384,18 @@ model PreparedIngredient {
   /// person measures in the Prep Log form, since real yield varies.
   yieldRatio        Float                  @default(1)
   costGroup         RawIngredientCostGroup @default(SYRUPS_INGREDIENTS) @map("cost_group")
-  assignedStaff      String                @default("") @map("assigned_staff") // synced from the most recent log
-  lastLoggedAt       DateTime?             @map("last_logged_at") // synced from the most recent log's createdAt
+  assignedStaff     String                 @default("") @map("assigned_staff") // synced from the most recent log
+  lastLoggedAt      DateTime?              @map("last_logged_at") // synced from the most recent log's createdAt
   tanggalExpired    DateTime?              @map("tanggal_expired")
   status            PrepStockHealth        @default(HEALTHY)
   imageUrl          String?                @map("image_url")
   createdAt         DateTime               @default(now()) @map("created_at")
   updatedAt         DateTime               @updatedAt @map("updated_at")
 
-  prepLogs                PreparationLog[]
-  menuIngredients          MenuIngredient[]
-  transactionIngredients   TransactionIngredient[]
+  prepLogs               PreparationLog[]
+  menuIngredients        MenuIngredient[]
+  transactionIngredients TransactionIngredient[]
+  InventoryAdjustment    InventoryAdjustment[]
 
   @@map("prepared_ingredients")
 }
@@ -401,8 +414,8 @@ enum WasteBufferMode {
 }
 
 model Menu {
-  id             String   @id @default(uuid())
-  menuName       String   @map("menu_name")
+  id                String           @id @default(uuid())
+  menuName          String           @map("menu_name")
   /// The SKU this product is known by in Majoo — the single source of
   /// truth linking Sales Log rows back to Product Master. Unique
   /// because a SalesImportRow resolves its product by matching this
@@ -411,8 +424,8 @@ model Menu {
   /// ambiguous. Nullable — a product that is never sold through Majoo
   /// simply has none, and Postgres allows any number of NULLs under a
   /// unique index.
-  majooSku       String?  @unique @map("majoo_sku")
-  segment        MenuSegment @default(ESPRESSO_BASED) // drives the "New Net Income" donut breakdown
+  majooSku          String?          @unique @map("majoo_sku")
+  segment           MenuSegment      @default(ESPRESSO_BASED) // drives the "New Net Income" donut breakdown
   /// Optional link into the new Category List master data
   /// (ProductCategory) — additive/nullable, independent of `segment`
   /// above (which stays untouched, still driving the Sales Log
@@ -421,7 +434,7 @@ model Menu {
   /// counts live.
   productCategory   ProductCategory? @relation(fields: [productCategoryId], references: [id], onDelete: Restrict)
   productCategoryId String?          @map("product_category_id")
-  sellingPrice   Int      @map("selling_price") // Rp
+  sellingPrice      Int              @map("selling_price") // Rp
   /// A manual safety-net buffer on top of the live ingredient cost —
   /// e.g. "+5% for spillage/failed shots" or a flat "+Rp 500 for
   /// wasted milk". This is intentionally separate from the Sales
@@ -432,15 +445,15 @@ model Menu {
   /// cost) so it stays auditable. See menuController.ts's
   /// serializeMenu for how it's applied: totalCogs =
   /// ingredientCost + wasteBufferAmount.
-  wasteBufferMode  WasteBufferMode? @map("waste_buffer_mode")
-  wasteBufferValue Float?           @map("waste_buffer_value")
-  totalCogs      Int      @default(0) @map("total_cogs")
-  margin         Int      @default(0)
-  costPercentage Float    @default(0) @map("cost_percentage")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  wasteBufferMode   WasteBufferMode? @map("waste_buffer_mode")
+  wasteBufferValue  Float?           @map("waste_buffer_value")
+  totalCogs         Int              @default(0) @map("total_cogs")
+  margin            Int              @default(0)
+  costPercentage    Float            @default(0) @map("cost_percentage")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
 
-  ingredients MenuIngredient[]
+  ingredients  MenuIngredient[]
   transactions Transaction[]
 
   @@map("menus")
@@ -460,16 +473,20 @@ model Menu {
 // so a menu's historical COGS doesn't silently drift if the
 // underlying ingredient's price changes later.
 model MenuIngredient {
-  id                   String                @id @default(uuid())
-  menu                 Menu                  @relation(fields: [menuId], references: [id], onDelete: Cascade)
-  menuId               String                @map("menu_id")
-  sourceType           IngredientSourceType  @map("source_type")
-  packedStock          PackedStock?          @relation(fields: [packedStockId], references: [id])
-  packedStockId        String?               @map("packed_stock_id")
-  preparedIngredient   PreparedIngredient?   @relation(fields: [preparedIngredientId], references: [id])
-  preparedIngredientId String?               @map("prepared_ingredient_id")
-  quantity             Float                 // amount used, in the source ingredient's own unit
-  costAtUse            Int                   @map("cost_at_use") // unit cost * quantity, snapshotted
+  id                   String               @id @default(uuid())
+  menu                 Menu                 @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  menuId               String               @map("menu_id")
+  sourceType           IngredientSourceType @map("source_type")
+  packedStock          PackedStock?         @relation(fields: [packedStockId], references: [id])
+  packedStockId        String?              @map("packed_stock_id")
+  preparedIngredient   PreparedIngredient?  @relation(fields: [preparedIngredientId], references: [id])
+  preparedIngredientId String?              @map("prepared_ingredient_id")
+  repackedItem         RepackedItem?        @relation(fields: [repackedItemId], references: [id])
+  repackedItemId       String?              @map("repacked_item_id")
+  rawIngredient        RawIngredient?       @relation(fields: [rawIngredientId], references: [id])
+  rawIngredientId      String?              @map("raw_ingredient_id")
+  quantity             Float // amount used, in the source ingredient's own unit
+  costAtUse            Int                  @map("cost_at_use") // unit cost * quantity, snapshotted
 
   @@map("menu_ingredients")
 }
@@ -499,28 +516,28 @@ model MenuIngredient {
 //    default Restrict relation, so a PreparedIngredient in use by a
 //    recipe or already sold can't be deleted out from under them.
 model PreparationLog {
-  id                   String              @id @default(uuid())
-  preparedIngredient   PreparedIngredient  @relation(fields: [preparedIngredientId], references: [id], onDelete: Cascade)
-  preparedIngredientId String              @map("prepared_ingredient_id")
+  id                   String             @id @default(uuid())
+  preparedIngredient   PreparedIngredient @relation(fields: [preparedIngredientId], references: [id], onDelete: Cascade)
+  preparedIngredientId String             @map("prepared_ingredient_id")
   /// Which Master Data › Prep Items recipe this batch was made from —
   /// what the Prep Item Details modal's history table reads. Nullable:
   /// the New Prep Log modal doesn't ask for it yet, so only batches
   /// logged after that's wired up will have it set.
-  prepItem             PrepItem?           @relation(fields: [prepItemId], references: [id])
-  prepItemId           String?             @map("prep_item_id")
-  outputName           String              @map("output_name") // snapshot of PreparedIngredient.name at log time
+  prepItem             PrepItem?          @relation(fields: [prepItemId], references: [id])
+  prepItemId           String?            @map("prep_item_id")
+  outputName           String             @map("output_name") // snapshot of PreparedIngredient.name at log time
   /// Snapshot of the primary (first) input PackedStock's source
   /// RawIngredient's own stockCategory/subKategori at log time — no
   /// longer free-typed, per "derived from the stock list data."
-  stockCategory        String?             @map("stock_category")
-  subKategori          String?             @map("sub_kategori")
-  imageUrl             String?             @map("image_url")
-  totalOutputQuantity  Float               @map("total_output_quantity")
-  outputUnit           String              @map("output_unit")
-  assignedStaff        String              @map("assigned_staff")
-  status               PrepLogStatus       @default(TERVERIFIKASI)
-  createdAt            DateTime            @default(now()) @map("created_at")
-  updatedAt            DateTime            @updatedAt @map("updated_at")
+  stockCategory        String?            @map("stock_category")
+  subKategori          String?            @map("sub_kategori")
+  imageUrl             String?            @map("image_url")
+  totalOutputQuantity  Float              @map("total_output_quantity")
+  outputUnit           String             @map("output_unit")
+  assignedStaff        String             @map("assigned_staff")
+  status               PrepLogStatus      @default(TERVERIFIKASI)
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
 
   ingredients PreparationLogIngredient[]
 
@@ -539,13 +556,16 @@ model PreparationLog {
 // TransactionIngredient.costAtUse, so a repacked item's usage history
 // shows real cost traceability, not just quantity.
 model PreparationLogIngredient {
-  id           String         @id @default(uuid())
-  log          PreparationLog @relation(fields: [logId], references: [id], onDelete: Cascade)
-  logId        String         @map("log_id")
-  packedStock   PackedStock   @relation(fields: [packedStockId], references: [id])
-  packedStockId String        @map("packed_stock_id")
-  quantity     Float          // packs consumed
-  costAtUse    Int            @default(0) @map("cost_at_use")
+  id              String                   @id @default(uuid())
+  log             PreparationLog           @relation(fields: [logId], references: [id], onDelete: Cascade)
+  logId           String                   @map("log_id")
+  sourceType      PrepIngredientSourceType @default(REPACKED) @map("source_type")
+  packedStock     PackedStock?             @relation(fields: [packedStockId], references: [id])
+  packedStockId   String?                  @map("packed_stock_id")
+  rawIngredient   RawIngredient?           @relation(fields: [rawIngredientId], references: [id])
+  rawIngredientId String?                  @map("raw_ingredient_id")
+  quantity        Float // packs consumed if packedStock, or base satuan if rawIngredient
+  costAtUse       Int                      @default(0) @map("cost_at_use")
 
   @@map("preparation_log_ingredients")
 }
@@ -561,21 +581,21 @@ model PreparationLogIngredient {
 // ingredients and record their cost via cogsAmount, so the COGS ratio
 // and loss reporting stay accurate even when no sale happened.
 model Transaction {
-  id                 String              @id @default(uuid())
-  orderId            String              @unique @map("order_id") // e.g. "#ORD-20261127-0142"
-  externalInvoiceId  String?             @unique @map("external_invoice_id") // Majoo invoice number; used for Stage C dedup, null for manual entries
-  source             TransactionSource   @default(MANUAL)
-  category           TransactionCategory
-  menu               Menu?               @relation(fields: [menuId], references: [id], onDelete: SetNull)
-  menuId             String?             @map("menu_id")
-  menuName           String              @map("menu_name") // snapshot at transaction time, survives menu deletion
-  quantity           Int
-  revenueAmount      Int                 @default(0) @map("revenue_amount") // Rp; 0 for non-SALE categories
-  cogsAmount         Int                 @default(0) @map("cogs_amount")    // Rp; sum of this transaction's TransactionIngredient.costAtUse rows (live ingredient prices, not menu.totalCogs)
-  paymentMethod      PaymentMethod?      @map("payment_method") // set only for SALE
-  notes              String?
-  stockLowFlag       Boolean             @default(false) @map("stock_low_flag") // true if this transaction pushed any consumed ingredient into LOW_STOCK/EXPIRED
-  createdAt          DateTime            @default(now()) @map("created_at")
+  id                String              @id @default(uuid())
+  orderId           String              @unique @map("order_id") // e.g. "#ORD-20261127-0142"
+  externalInvoiceId String?             @unique @map("external_invoice_id") // Majoo invoice number; used for Stage C dedup, null for manual entries
+  source            TransactionSource   @default(MANUAL)
+  category          TransactionCategory
+  menu              Menu?               @relation(fields: [menuId], references: [id], onDelete: SetNull)
+  menuId            String?             @map("menu_id")
+  menuName          String              @map("menu_name") // snapshot at transaction time, survives menu deletion
+  quantity          Int
+  revenueAmount     Int                 @default(0) @map("revenue_amount") // Rp; 0 for non-SALE categories
+  cogsAmount        Int                 @default(0) @map("cogs_amount") // Rp; sum of this transaction's TransactionIngredient.costAtUse rows (live ingredient prices, not menu.totalCogs)
+  paymentMethod     PaymentMethod?      @map("payment_method") // set only for SALE
+  notes             String?
+  stockLowFlag      Boolean             @default(false) @map("stock_low_flag") // true if this transaction pushed any consumed ingredient into LOW_STOCK/EXPIRED
+  createdAt         DateTime            @default(now()) @map("created_at")
 
   ingredients TransactionIngredient[]
 
@@ -605,6 +625,10 @@ model TransactionIngredient {
   packedStockId        String?                @map("packed_stock_id")
   preparedIngredient   PreparedIngredient?    @relation(fields: [preparedIngredientId], references: [id])
   preparedIngredientId String?                @map("prepared_ingredient_id")
+  repackedItem         RepackedItem?          @relation(fields: [repackedItemId], references: [id], onDelete: SetNull)
+  repackedItemId       String?                @map("repacked_item_id")
+  rawIngredient        RawIngredient?         @relation(fields: [rawIngredientId], references: [id], onDelete: SetNull)
+  rawIngredientId      String?                @map("raw_ingredient_id")
   quantity             Float                  @default(0) // amount consumed (MenuIngredient.quantity × Transaction.quantity), for usage-history traceability
   costGroup            RawIngredientCostGroup @map("cost_group")
   costAtUse            Int                    @map("cost_at_use") // this ingredient's share of the transaction's cogsAmount
@@ -685,17 +709,17 @@ model StaffSchedule {
 // clock-in against the staff's scheduled start time for that day of
 // week, and are never recalculated afterward.
 model AttendanceLog {
-  id           String            @id @default(uuid())
-  staff        Staff             @relation(fields: [staffId], references: [id])
-  staffId      String            @map("staff_id")
-  staffName    String            @map("staff_name") // snapshot (nickname) at log time
+  id           String           @id @default(uuid())
+  staff        Staff            @relation(fields: [staffId], references: [id])
+  staffId      String           @map("staff_id")
+  staffName    String           @map("staff_name") // snapshot (nickname) at log time
   shift        ShiftType
-  clockIn      DateTime          @map("clock_in")
-  clockOut     DateTime?         @map("clock_out")
-  totalMinutes Int?              @map("total_minutes") // set on check-out
+  clockIn      DateTime         @map("clock_in")
+  clockOut     DateTime?        @map("clock_out")
+  totalMinutes Int?             @map("total_minutes") // set on check-out
   status       AttendanceStatus
-  lateMinutes  Int               @default(0) @map("late_minutes")
-  createdAt    DateTime          @default(now()) @map("created_at")
+  lateMinutes  Int              @default(0) @map("late_minutes")
+  createdAt    DateTime         @default(now()) @map("created_at")
 
   @@map("attendance_logs")
 }
@@ -819,6 +843,7 @@ model PackedStock {
   menuIngredients           MenuIngredient[]
   preparationLogIngredients PreparationLogIngredient[]
   transactionIngredients    TransactionIngredient[]
+  InventoryAdjustment       InventoryAdjustment[]
 
   @@map("packed_stocks")
 }
@@ -861,8 +886,10 @@ model RepackedItem {
   /// enforced explicitly in deleteRepackedItem instead of by the
   /// database — otherwise deleting one would silently orphan its
   /// history rather than refusing. Deactivate it instead.
-  packedStocks PackedStock[]
-  prepItemUses PrepItemIngredient[]
+  packedStocks           PackedStock[]
+  prepItemUses           PrepItemIngredient[]
+  menuIngredients        MenuIngredient[]
+  transactionIngredients TransactionIngredient[]
 
   // The same source item can be repacked at several sizes ("200 g"
   // and "500 g" bags of the same beans), and the same pack name can
@@ -919,18 +946,17 @@ model PrepItem {
   @@map("prep_items")
 }
 
-/// Pure join row — a prep item's ingredient list. No quantity column:
-/// one line means "one pack of this repacked item", and that pack's
-/// own size is the quantity (same rule the Add Prep Items modal shows,
-/// which has no per-ingredient qty field).
 model PrepItemIngredient {
-  id             String       @id @default(uuid())
-  prepItem       PrepItem     @relation(fields: [prepItemId], references: [id], onDelete: Cascade)
-  prepItemId     String       @map("prep_item_id")
-  repackedItem   RepackedItem @relation(fields: [repackedItemId], references: [id], onDelete: Restrict)
-  repackedItemId String       @map("repacked_item_id")
+  id              String                   @id @default(uuid())
+  prepItem        PrepItem                 @relation(fields: [prepItemId], references: [id], onDelete: Cascade)
+  prepItemId      String                   @map("prep_item_id")
+  sourceType      PrepIngredientSourceType @default(REPACKED) @map("source_type")
+  repackedItem    RepackedItem?            @relation(fields: [repackedItemId], references: [id], onDelete: Restrict)
+  repackedItemId  String?                  @map("repacked_item_id")
+  rawIngredient   RawIngredient?           @relation(fields: [rawIngredientId], references: [id], onDelete: Restrict)
+  rawIngredientId String?                  @map("raw_ingredient_id")
+  quantity        Float                    @default(1)
 
-  @@unique([prepItemId, repackedItemId])
   @@map("prep_item_ingredients")
 }
 
@@ -1044,19 +1070,19 @@ model CleanUpTaskCompletion {
 /// rejection logic that keeps two imports from ever double-counting
 /// the same days.
 model SalesImport {
-  id                 String            @id @default(uuid())
-  periodStart        DateTime          @map("period_start")
-  periodEnd          DateTime          @map("period_end")
+  id                 String   @id @default(uuid())
+  periodStart        DateTime @map("period_start")
+  periodEnd          DateTime @map("period_end")
   /// These three totals are Majoo's OWN summary figures from the
   /// report header (e.g. "Total Penjualan"), stored as a
   /// cross-check against the sum of this import's own rows — not
   /// recomputed from them.
-  totalPenjualan     Int               @map("total_penjualan")
-  totalLabaKotor     Int               @map("total_laba_kotor")
-  totalProdukTerjual Int               @map("total_produk_terjual")
-  fileName           String?           @map("file_name")
-  importedBy         String?           @map("imported_by")
-  createdAt          DateTime          @default(now()) @map("created_at")
+  totalPenjualan     Int      @map("total_penjualan")
+  totalLabaKotor     Int      @map("total_laba_kotor")
+  totalProdukTerjual Int      @map("total_produk_terjual")
+  fileName           String?  @map("file_name")
+  importedBy         String?  @map("imported_by")
+  createdAt          DateTime @default(now()) @map("created_at")
 
   rows SalesImportRow[]
 
@@ -1075,7 +1101,7 @@ model SalesImportRow {
   sku                 String
   outlet              String?
   department          String?     @map("departemen")
-  category             String?     @map("kategori")
+  category            String?     @map("kategori")
   productType         String?     @map("product_type")
   quantitySold        Int         @map("quantity_sold")
   quantitySoldPercent Float       @map("quantity_sold_percent")
@@ -1174,14 +1200,14 @@ model ProductCategory {
 /// List's own "Total Items" being a live COUNT rather than a stored
 /// number).
 model Supplier {
-  id             String         @id @default(uuid())
-  supplierName   String         @unique
-  contactPerson  String?        @map("contact_person")
-  phone          String?
-  notes          String?
-  status         CategoryStatus @default(ACTIVE)
-  createdAt      DateTime       @default(now()) @map("created_at")
-  updatedAt      DateTime       @updatedAt @map("updated_at")
+  id            String         @id @default(uuid())
+  supplierName  String         @unique
+  contactPerson String?        @map("contact_person")
+  phone         String?
+  notes         String?
+  status        CategoryStatus @default(ACTIVE)
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
 
   items SupplierInventory[]
 
@@ -1207,4 +1233,39 @@ model SupplierInventory {
   // once, so "who do we buy this from" always has exactly one answer.
   @@unique([rawIngredientId])
   @@map("supplier_inventory")
+}
+
+enum AdjustmentCategory {
+  USAGE
+  WASTE
+}
+
+enum InventoryItemType {
+  RAW
+  PACKED
+  PREPARED
+}
+
+model InventoryAdjustment {
+  id       String             @id @default(uuid())
+  category AdjustmentCategory
+  itemType InventoryItemType  @map("item_type")
+
+  rawIngredient   RawIngredient? @relation(fields: [rawIngredientId], references: [id])
+  rawIngredientId String?        @map("raw_ingredient_id")
+
+  packedStock   PackedStock? @relation(fields: [packedStockId], references: [id])
+  packedStockId String?      @map("packed_stock_id")
+
+  preparedIngredient   PreparedIngredient? @relation(fields: [preparedIngredientId], references: [id])
+  preparedIngredientId String?             @map("prepared_ingredient_id")
+
+  quantity   Float
+  cost       Int
+  reason     String?
+  recordedBy String   @map("recorded_by")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("inventory_adjustments")
 }

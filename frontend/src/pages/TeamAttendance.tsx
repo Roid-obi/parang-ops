@@ -8,7 +8,6 @@ import {
   LogIn,
   LogOut,
 } from "lucide-react";
-import Sidebar from "../components/Sidebar";
 import TopBar, { TopBarPortal } from "../components/TopBar";
 import PageHeader from "../components/PageHeader";
 import NewStaffModal from "../components/NewStaffModal";
@@ -82,8 +81,7 @@ export default function TeamAttendancePage({
   const [filterSlot, setFilterSlot] = useState<HTMLDivElement | null>(null);
 
   return (
-    <div className="flex min-h-screen bg-parang-bg">
-      <Sidebar activePage={localTab === "roster" ? "staff" : "attendance"} onNavigate={onNavigateTab} />
+    <>
       <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
         <PageHeader>
           <TopBar
@@ -132,7 +130,7 @@ export default function TeamAttendancePage({
           onSaved={() => setRosterRefreshSignal((s) => s + 1)}
         />
       )}
-    </div>
+    </>
   );
 }
 

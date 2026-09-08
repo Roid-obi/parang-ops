@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Sidebar from "./components/Sidebar";
 import SalesLogPage from "./pages/SalesLog";
 import CategoryListPage from "./pages/CategoryList";
 import RawIngredientsPage from "./pages/RawIngredients";
@@ -10,6 +11,8 @@ import PreparationLogPage from "./pages/PreparationLog";
 import TeamAttendancePage from "./pages/TeamAttendance";
 import CleanUpLogPage from "./pages/CleanUpLog";
 import DashboardPage from "./pages/Dashboard";
+import UsageLogPage from "./pages/UsageLog";
+import WasteLogPage from "./pages/WasteLog";
 import PinGate from "./components/PinGate";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { DatabaseTab } from "./types/navigation";
@@ -22,37 +25,48 @@ function AppContent() {
     return <PinGate onUnlock={unlock} />;
   }
 
-  switch (activeTab) {
-    case "category-list":
-      return <CategoryListPage onNavigateTab={setActiveTab} />;
-    case "products":
-      return <ProductsPage onNavigateTab={setActiveTab} />;
-    case "suppliers":
-      return <SuppliersPage onNavigateTab={setActiveTab} />;
-    case "preparation-log":
-      return <PreparationLogPage onNavigateTab={setActiveTab} />;
-    case "stock-list":
-      return <RawIngredientsPage initialTab="stock-list" onNavigateTab={setActiveTab} />;
-    case "repacked-items":
-      return <RepackedItemsPage onNavigateTab={setActiveTab} />;
-    case "prep-items":
-      return <PrepItemsPage onNavigateTab={setActiveTab} />;
-    case "stock-purchase":
-      return <RawIngredientsPage initialTab="stock-purchase" onNavigateTab={setActiveTab} />;
-    case "repacked-stock":
-      return <RawIngredientsPage initialTab="repacked-stock" onNavigateTab={setActiveTab} />;
-    case "staff":
-      return <TeamAttendancePage initialTab="roster" onNavigateTab={setActiveTab} />;
-    case "attendance":
-      return <TeamAttendancePage initialTab="history" onNavigateTab={setActiveTab} />;
-    case "clean-up-log":
-      return <CleanUpLogPage onNavigateTab={setActiveTab} />;
-    case "sales-log":
-      return <SalesLogPage onNavigateTab={setActiveTab} />;
-    case "dashboard":
-    default:
-      return <DashboardPage onNavigateTab={setActiveTab} />;
-  }
+  return (
+    <div className="flex min-h-screen bg-parang-bg">
+      <Sidebar activePage={activeTab} onNavigate={setActiveTab} />
+      {(() => {
+        switch (activeTab) {
+          case "category-list":
+            return <CategoryListPage onNavigateTab={setActiveTab} />;
+          case "products":
+            return <ProductsPage onNavigateTab={setActiveTab} />;
+          case "suppliers":
+            return <SuppliersPage onNavigateTab={setActiveTab} />;
+          case "preparation-log":
+            return <PreparationLogPage onNavigateTab={setActiveTab} />;
+          case "stock-list":
+            return <RawIngredientsPage initialTab="stock-list" onNavigateTab={setActiveTab} />;
+          case "repacked-items":
+            return <RepackedItemsPage onNavigateTab={setActiveTab} />;
+          case "prep-items":
+            return <PrepItemsPage onNavigateTab={setActiveTab} />;
+          case "stock-purchase":
+            return <RawIngredientsPage initialTab="stock-purchase" onNavigateTab={setActiveTab} />;
+          case "repacked-stock":
+            return <RawIngredientsPage initialTab="repacked-stock" onNavigateTab={setActiveTab} />;
+          case "staff":
+            return <TeamAttendancePage initialTab="roster" onNavigateTab={setActiveTab} />;
+          case "attendance":
+            return <TeamAttendancePage initialTab="history" onNavigateTab={setActiveTab} />;
+          case "clean-up-log":
+            return <CleanUpLogPage onNavigateTab={setActiveTab} />;
+          case "sales-log":
+            return <SalesLogPage onNavigateTab={setActiveTab} />;
+          case "usage-log":
+            return <UsageLogPage onNavigateTab={setActiveTab} />;
+          case "waste-log":
+            return <WasteLogPage onNavigateTab={setActiveTab} />;
+          case "dashboard":
+          default:
+            return <DashboardPage onNavigateTab={setActiveTab} />;
+        }
+      })()}
+    </div>
+  );
 }
 
 export default function App() {

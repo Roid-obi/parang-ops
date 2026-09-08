@@ -94,8 +94,15 @@ export function repackedItemCosts(item: RepackedItemCostInput): CostPair {
 /* Level 3 — Prep Items                                                */
 /* ------------------------------------------------------------------ */
 
+type PrepItemIngredientCostInput = {
+  sourceType?: "REPACKED" | "RAW";
+  repackedItem?: RepackedItemCostInput | null;
+  rawIngredient?: StockItemCostInput | null;
+  quantity?: number;
+};
+
 type PrepItemCostInput = {
-  ingredients: { repackedItem: RepackedItemCostInput }[];
+  ingredients: PrepItemIngredientCostInput[];
 };
 
 export interface PrepItemCosts {
@@ -117,9 +124,8 @@ export interface PrepItemCosts {
 }
 
 /**
- * A Prep Item's recipe cost, summed from its Repacked Item lines (one
- * pack of each — see PrepItemIngredient's schema comment) and
- * therefore, transitively, from Stock List.
+ * A Prep Item's recipe cost, summed from its Repacked Item and Stock List
+ * lines and therefore, transitively, from Stock List.
  */
 export function prepItemCosts(item: PrepItemCostInput): PrepItemCosts {
   let referenceCost = 0;
@@ -127,10 +133,21 @@ export function prepItemCosts(item: PrepItemCostInput): PrepItemCosts {
   let outputQty = 0;
 
   for (const line of item.ingredients) {
-    const cost = repackedItemCosts(line.repackedItem);
-    referenceCost += cost.reference;
-    currentCost += cost.current;
-    outputQty += line.repackedItem.packSize;
+    if (line.sourceType === "RAW" || (line.rawIngredient && !line.repackedItem)) {
+      if (line.rawIngredient) {
+        const source = stockItemCosts(line.rawIngredient);
+        const qty = line.quantity ?? 1;
+        referenceCost += source.reference * qty;
+        currentCost += source.current * qty;
+        outputQty += qty;
+      }
+    } else if (line.repackedItem) {
+      const packs = line.quantity ?? 1;
+      const cost = repackedItemCosts(line.repackedItem);
+      referenceCost += cost.reference * packs;
+      currentCost += cost.current * packs;
+      outputQty += line.repackedItem.packSize * packs;
+    }
   }
 
   return {

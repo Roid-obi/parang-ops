@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Search, SlidersHorizontal, Plus, RotateCcw } from "lucide-react";
-import Sidebar from "../components/Sidebar";
 import TopBar from "../components/TopBar";
 import PageHeader from "../components/PageHeader";
 import ExportMenu from "../components/ExportMenu";
@@ -184,8 +183,7 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
   const activeFilterCount = countActiveFilters(filters);
 
   return (
-    <div className="flex min-h-screen bg-parang-bg">
-      <Sidebar activePage="preparation-log" onNavigate={onNavigateTab} />
+    <>
 
       <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
         <PageHeader>
@@ -369,7 +367,7 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
           onReset={load}
         />
       )}
-    </div>
+    </>
   );
 }
 

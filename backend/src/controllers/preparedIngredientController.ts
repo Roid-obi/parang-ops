@@ -34,6 +34,15 @@ export const PREP_ITEM_INCLUDE = {
               },
             },
           },
+          rawIngredient: {
+            select: {
+              id: true,
+              namaBahan: true,
+              satuan: true,
+              stok: true,
+              pricePerUnit: true,
+            },
+          },
         },
       },
     },
@@ -59,12 +68,22 @@ function serializePrepared(p: any) {
     prepCategoryId: p.prepItem?.prepCategory?.id ?? null,
     prepCategoryName: p.prepItem?.prepCategory?.name ?? null,
     ingredients:
-      p.prepItem?.ingredients?.map((l: any) => ({
-        id: l.repackedItem.id,
-        name: l.repackedItem.name,
-        qty: l.repackedItem.packSize,
-        unit: l.repackedItem.sourceIngredient.satuan,
-      })) ?? [],
+      p.prepItem?.ingredients?.map((l: any) => {
+        if (l.sourceType === "RAW" || (!l.repackedItem && l.rawIngredient)) {
+          return {
+            id: l.rawIngredient.id,
+            name: l.rawIngredient.namaBahan,
+            qty: l.quantity,
+            unit: l.rawIngredient.satuan,
+          };
+        }
+        return {
+          id: l.repackedItem.id,
+          name: l.repackedItem.name,
+          qty: l.repackedItem.packSize,
+          unit: l.repackedItem.sourceIngredient.satuan,
+        };
+      }) ?? [],
     stockCategory: p.stockCategory,
     subKategori: p.subKategori,
     satuan: p.satuan,

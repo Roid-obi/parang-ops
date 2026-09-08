@@ -11,7 +11,6 @@ import {
   Package,
   AlertTriangle,
 } from "lucide-react";
-import Sidebar from "../components/Sidebar";
 import TopBar from "../components/TopBar";
 import ImportSalesModal from "../components/ImportSalesModal";
 import MapSkuModal from "../components/MapSkuModal";
@@ -271,8 +270,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
   }
 
   return (
-    <div className="flex min-h-screen bg-parang-bg">
-      <Sidebar activePage="sales-log" onNavigate={onNavigateTab} />
+    <>
 
       <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
         <TopBar
@@ -635,6 +633,6 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
       {importModalOpen && (
         <ImportSalesModal onClose={() => setImportModalOpen(false)} onImported={loadImports} />
       )}
-    </div>
+    </>
   );
 }

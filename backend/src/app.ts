@@ -16,6 +16,7 @@ import authRoutes from "./routes/authRoutes";
 import salesImportRoutes from "./routes/salesImportRoutes";
 import { inventoryCategoryRoutes, productCategoryRoutes } from "./routes/categoryRoutes";
 import supplierRoutes from "./routes/supplierRoutes";
+import inventoryAdjustmentsRoutes from "./routes/inventoryAdjustments";
 import repackedItemRoutes from "./routes/repackedItemRoutes";
 import { prepCategoryRoutes, prepItemRoutes } from "./routes/prepRoutes";
 
@@ -44,6 +45,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/sales-imports", salesImportRoutes);
 app.use("/api/inventory-categories", inventoryCategoryRoutes);
 app.use("/api/product-categories", productCategoryRoutes);
+app.use("/api/inventory-adjustments", inventoryAdjustmentsRoutes);
 app.use("/api/suppliers", supplierRoutes);
 app.use("/api/repacked-items", repackedItemRoutes);
 app.use("/api/prep-categories", prepCategoryRoutes);

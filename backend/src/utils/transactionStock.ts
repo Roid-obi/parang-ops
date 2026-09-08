@@ -8,6 +8,8 @@ export interface IngredientCostBreakdownRow {
   sourceType: IngredientSourceType;
   packedStockId: string | null;
   preparedIngredientId: string | null;
+  repackedItemId?: string | null;
+  rawIngredientId?: string | null;
   costGroup: RawIngredientCostGroup;
   quantity: number;
   costAtUse: number;
@@ -70,7 +72,61 @@ export async function applyTransactionEffect(
   for (const mi of menu.ingredients) {
     const consumed = mi.quantity * transactionQuantity;
 
-    if (mi.sourceType === "PACKED" && mi.packedStockId) {
+    if (mi.sourceType === "RAW" && mi.rawIngredientId) {
+      const raw = await tx.rawIngredient.findUnique({
+        where: { id: mi.rawIngredientId },
+      });
+      if (!raw) continue;
+
+      const costAtUse = Math.round(unitCostOf(raw) * consumed);
+      const newStok = Math.max(0, raw.stok - consumed);
+
+      await tx.rawIngredient.update({
+        where: { id: raw.id },
+        data: { stok: newStok },
+      });
+
+      if (newStok <= raw.lowStockThreshold) anyLow = true;
+      totalCogs += costAtUse;
+      breakdown.push({
+        sourceType: "RAW",
+        packedStockId: null,
+        preparedIngredientId: null,
+        rawIngredientId: raw.id,
+        repackedItemId: null,
+        costGroup: raw.costGroup,
+        quantity: consumed,
+        costAtUse,
+      });
+    } else if (mi.sourceType === "REPACKED" && mi.repackedItemId) {
+      const repacked = await tx.repackedItem.findUnique({
+        where: { id: mi.repackedItemId },
+        include: { sourceIngredient: true },
+      });
+      if (!repacked) continue;
+
+      const costAtUse = Math.round(unitCostOf(repacked.sourceIngredient) * repacked.packSize * consumed);
+      const rawConsumed = repacked.packSize * consumed;
+      const newStok = Math.max(0, repacked.sourceIngredient.stok - rawConsumed);
+
+      await tx.rawIngredient.update({
+        where: { id: repacked.sourceIngredient.id },
+        data: { stok: newStok },
+      });
+
+      if (newStok <= repacked.sourceIngredient.lowStockThreshold) anyLow = true;
+      totalCogs += costAtUse;
+      breakdown.push({
+        sourceType: "REPACKED",
+        packedStockId: null,
+        preparedIngredientId: null,
+        rawIngredientId: null,
+        repackedItemId: repacked.id,
+        costGroup: repacked.sourceIngredient.costGroup,
+        quantity: consumed,
+        costAtUse,
+      });
+    } else if (mi.sourceType === "PACKED" && mi.packedStockId) {
       const packedStock = await tx.packedStock.findUnique({
         where: { id: mi.packedStockId },
         include: { sourceIngredient: true },
@@ -95,6 +151,8 @@ export async function applyTransactionEffect(
         sourceType: "PACKED",
         packedStockId: packedStock.id,
         preparedIngredientId: null,
+        rawIngredientId: null,
+        repackedItemId: null,
         costGroup: packedStock.sourceIngredient.costGroup,
         quantity: consumed,
         costAtUse,
@@ -125,6 +183,8 @@ export async function applyTransactionEffect(
         sourceType: "PREPARED",
         packedStockId: null,
         preparedIngredientId: prepared.id,
+        rawIngredientId: null,
+        repackedItemId: null,
         costGroup: prepared.costGroup,
         quantity: consumed,
         costAtUse,

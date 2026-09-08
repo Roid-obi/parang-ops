@@ -10,7 +10,6 @@ import {
   Download,
   Upload,
 } from "lucide-react";
-import Sidebar from "../components/Sidebar";
 import { displaySupplierInfo } from "../utils/supplierInfo";
 import TopBar from "../components/TopBar";
 import PageHeader from "../components/PageHeader";
@@ -212,8 +211,7 @@ export default function RawIngredientsPage({
         }
 
         return (
-          <div className="flex min-h-screen bg-parang-bg">
-            <Sidebar activePage={tab} onNavigate={onNavigateTab} />
+          <>
 
             <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
               {tab === "stock-list" && (
@@ -228,7 +226,7 @@ export default function RawIngredientsPage({
             </main>
 
             {statusModalOpen && <StockStatusModal onClose={() => setStatusModalOpen(false)} />}
-          </div>
+          </>
         );
       }
 
