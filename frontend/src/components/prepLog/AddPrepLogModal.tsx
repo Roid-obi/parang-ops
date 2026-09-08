@@ -146,26 +146,35 @@ export default function AddPrepLogModal({ onClose, onSaved }: AddPrepLogModalPro
               </p>
             ) : (
               <>
-                <ul className="space-y-1.5">
+                <ul className="space-y-2">
                   {selected.ingredients.map((ing) => (
-                    <li key={ing.id} className="flex items-center justify-between gap-4 text-sm">
-                      <span className="text-parang-text before:content-['•'] before:mr-2 before:text-parang-subtle">
-                        {ing.name}
-                      </span>
-                      <span className="font-semibold text-parang-text whitespace-nowrap">
+                    <li key={ing.id} className="flex items-center justify-between gap-3 text-sm py-1 border-b border-gray-100 last:border-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded tracking-wider shrink-0 ${
+                            ing.sourceType === "RAW"
+                              ? "bg-amber-50 text-amber-700 border border-amber-200"
+                              : "bg-parang-highlight text-accent-primary border border-parang-outline/40"
+                          }`}
+                        >
+                          {ing.sourceType === "RAW" ? "Stock List" : "Repacked"}
+                        </span>
+                        <span className="text-parang-text font-medium truncate">{ing.name}</span>
+                      </div>
+                      <span className="font-semibold text-parang-text whitespace-nowrap shrink-0">
                         {ing.qty} {ing.unit}
                       </span>
                     </li>
                   ))}
                 </ul>
                 <div className="flex items-center justify-end gap-4 mt-3 pt-3 border-t-2 border-parang-text">
-                  <span className="text-sm text-parang-subtle">Total:</span>
+                  <span className="text-sm text-parang-subtle font-medium">Batch Yield:</span>
                   <span className="text-sm font-bold font-mono text-parang-text whitespace-nowrap">
                     {selected.outputQty} {selected.baseUnit ?? ""}
                   </span>
                 </div>
                 <p className="text-xs text-parang-subtle mt-2">
-                  One pack of each ingredient is drawn from Repacked Stock, oldest batch first.
+                  Repacked items are drawn from Repacked Stock (FIFO); stock list items are drawn directly from actual inventory.
                 </p>
               </>
             )}

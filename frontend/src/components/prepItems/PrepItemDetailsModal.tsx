@@ -99,14 +99,25 @@ export default function PrepItemDetailsModal({
                 {/* Ingredients */}
                 <div className="rounded-lg border border-parang-outline/40 px-6 py-5">
                   <div className="flex items-center justify-between mb-3">
-                    <FieldLabel>Source Repacked Item</FieldLabel>
+                    <FieldLabel>Source Ingredients</FieldLabel>
                     <FieldLabel>Qty</FieldLabel>
                   </div>
                   {item.ingredients.map((ing) => (
-                    <div key={ing.id} className="flex items-center justify-between gap-4 py-1">
-                      <span className="text-base font-medium text-accent-primary">{ing.name}</span>
-                      <span className="text-right whitespace-nowrap">
-                        <span className="block text-base font-semibold text-accent-primary">
+                    <div key={ing.id} className="flex items-center justify-between gap-4 py-1.5 border-b border-gray-100 last:border-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded tracking-wider shrink-0 ${
+                            ing.sourceType === "RAW"
+                              ? "bg-amber-50 text-amber-700 border border-amber-200"
+                              : "bg-parang-highlight text-accent-primary border border-parang-outline/40"
+                          }`}
+                        >
+                          {ing.sourceType === "RAW" ? "Stock List" : "Repacked"}
+                        </span>
+                        <span className="text-sm font-medium text-parang-text truncate">{ing.name}</span>
+                      </div>
+                      <span className="text-right whitespace-nowrap shrink-0">
+                        <span className="block text-sm font-semibold text-accent-primary">
                           {ing.qty} {ing.unit}
                         </span>
                         <span className="block text-[11px] font-mono text-parang-subtle">

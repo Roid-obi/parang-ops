@@ -47,33 +47,60 @@ async function findOrCreatePrepStock(
  * to consume a specific batch, that's a picker on the modal, not a
  * change here.
  */
-async function resolveInputPacks(
+async function resolveInputs(
   tx: Prisma.TransactionClient,
-  repackedItemIds: { id: string; name: string }[]
+  ingredients: any[]
 ) {
-  const inputs: { packedStockId: string; quantity: number }[] = [];
+  const inputs: {
+    sourceType: "REPACKED" | "RAW";
+    packedStockId?: string;
+    rawIngredientId?: string;
+    quantity: number;
+  }[] = [];
 
-  for (const item of repackedItemIds) {
-    const batches = await tx.packedStock.findMany({
-      where: { repackedItemId: item.id, stok: { gt: 0 } },
-      orderBy: { packedAt: "asc" },
-    });
+  for (const item of ingredients) {
+    if (item.sourceType === "RAW" || (!item.repackedItem && item.rawIngredient)) {
+      const raw = item.rawIngredient;
+      const needed = item.quantity ?? 1;
+      const current = await tx.rawIngredient.findUnique({
+        where: { id: raw.id },
+        select: { id: true, namaBahan: true, satuan: true, stok: true },
+      });
+      if (!current || current.stok < needed) {
+        throw new Error(
+          `Not enough stock for "${raw.namaBahan}" — need ${needed} ${raw.satuan}, currently on hand: ${current?.stok ?? 0} ${raw.satuan}.`
+        );
+      }
+      inputs.push({
+        sourceType: "RAW",
+        rawIngredientId: raw.id,
+        quantity: needed,
+      });
+    } else {
+      const repacked = item.repackedItem;
+      const neededTotal = item.quantity ?? 1;
+      const batches = await tx.packedStock.findMany({
+        where: { repackedItemId: repacked.id, stok: { gt: 0 } },
+        orderBy: { packedAt: "asc" },
+      });
 
-    // One pack of the ingredient per batch of the recipe — the Add Prep
-    // Logs modal has no per-ingredient quantity field, matching
-    // PrepItemIngredient's own "one line = one pack" rule.
-    let needed = 1;
-    for (const batch of batches) {
-      if (needed <= 0) break;
-      const take = Math.min(needed, batch.stok);
-      inputs.push({ packedStockId: batch.id, quantity: take });
-      needed -= take;
-    }
+      let needed = neededTotal;
+      for (const batch of batches) {
+        if (needed <= 0) break;
+        const take = Math.min(needed, batch.stok);
+        inputs.push({
+          sourceType: "REPACKED",
+          packedStockId: batch.id,
+          quantity: take,
+        });
+        needed -= take;
+      }
 
-    if (needed > 0) {
-      throw new Error(
-        `Not enough repacked stock for "${item.name}" — need 1 pack, short by ${needed}. Record a repacking run on Repacked Stock first.`
-      );
+      if (needed > 0) {
+        throw new Error(
+          `Not enough repacked stock for "${repacked.name}" — need ${neededTotal} pack(s), short by ${needed}. Record a repacking run on Repacked Stock first.`
+        );
+      }
     }
   }
 
@@ -90,6 +117,13 @@ const logInclude = {
           weightPerPack: true,
           weightUnit: true,
           sourceIngredient: { select: { id: true, namaBahan: true } },
+        },
+      },
+      rawIngredient: {
+        select: {
+          id: true,
+          namaBahan: true,
+          satuan: true,
         },
       },
     },
@@ -119,16 +153,35 @@ function serializeLog(log: any) {
     status: log.status,
     createdAt: log.createdAt,
     updatedAt: log.updatedAt,
-    ingredients: log.ingredients.map((li: any) => ({
-      id: li.id,
-      packedStockId: li.packedStockId,
-      packName: li.packedStock.packName,
-      namaBahan: li.packedStock.sourceIngredient.namaBahan,
-      quantity: li.quantity, // packs
-      weightPerPack: li.packedStock.weightPerPack,
-      weightUnit: li.packedStock.weightUnit,
-      costAtUse: li.costAtUse,
-    })),
+    ingredients: log.ingredients.map((li: any) => {
+      if (li.sourceType === "RAW" || (!li.packedStock && li.rawIngredient)) {
+        return {
+          id: li.id,
+          sourceType: "RAW",
+          rawIngredientId: li.rawIngredientId,
+          packedStockId: null,
+          packName: null,
+          namaBahan: li.rawIngredient?.namaBahan ?? "Unknown Item",
+          quantity: li.quantity,
+          weightPerPack: null,
+          weightUnit: li.rawIngredient?.satuan ?? "",
+          costAtUse: li.costAtUse,
+        };
+      } else {
+        return {
+          id: li.id,
+          sourceType: "REPACKED",
+          packedStockId: li.packedStockId,
+          rawIngredientId: null,
+          packName: li.packedStock?.packName ?? "Unknown Pack",
+          namaBahan: li.packedStock?.sourceIngredient?.namaBahan ?? "",
+          quantity: li.quantity, // packs
+          weightPerPack: li.packedStock?.weightPerPack ?? 0,
+          weightUnit: li.packedStock?.weightUnit ?? "",
+          costAtUse: li.costAtUse,
+        };
+      }
+    }),
   };
 }
 
@@ -208,14 +261,6 @@ export async function getPrepLogById(req: Request, res: Response) {
 /**
  * POST /api/prep-logs
  * Body: { prepItemId, assignedStaff, preparedAt? }
- *
- * One production batch of a Master Data › Prep Items recipe. Everything
- * else is derived from that recipe: which repacked items to consume
- * (one pack each), how much output it yields (the recipe's own summed
- * output qty), and in what unit. The two inventory rules still hold —
- * the Deduction Rule (input packs decremented at current prices) and
- * the Yield Conversion Rule (output plus the pack cost consumed is
- * credited onto the recipe's own stock pool at weighted-average cost).
  */
 export async function createPrepLog(req: Request, res: Response) {
   try {
@@ -237,6 +282,13 @@ export async function createPrepLog(req: Request, res: Response) {
                 sourceIngredient: { select: { satuan: true } },
               },
             },
+            rawIngredient: {
+              select: {
+                id: true,
+                namaBahan: true,
+                satuan: true,
+              },
+            },
           },
         },
       },
@@ -251,17 +303,24 @@ export async function createPrepLog(req: Request, res: Response) {
       return res.status(400).json({ message: `"${prepItem.name}" has no ingredients defined.` });
     }
 
-    // Output is the recipe's own total — same derivation the Prep Items
-    // page shows, never re-entered here.
-    const outputQty = prepItem.ingredients.reduce((sum, l) => sum + l.repackedItem.packSize, 0);
-    const outputUnit = prepItem.ingredients[0].repackedItem.sourceIngredient.satuan;
+    // Output is the recipe's own total
+    const outputQty = prepItem.ingredients.reduce((sum, l) => {
+      if (l.sourceType === "RAW" || (!l.repackedItem && l.rawIngredient)) {
+        return sum + l.quantity;
+      }
+      return sum + (l.repackedItem?.packSize ?? 0) * (l.quantity ?? 1);
+    }, 0);
+
+    const firstIng = prepItem.ingredients[0];
+    const outputUnit =
+      firstIng?.sourceType === "RAW" || (!firstIng?.repackedItem && firstIng?.rawIngredient)
+        ? firstIng?.rawIngredient?.satuan ?? "unit"
+        : firstIng?.repackedItem?.sourceIngredient?.satuan ?? "unit";
+
     const preparedAtDate = preparedAt ? new Date(preparedAt) : new Date();
 
     const log = await prisma.$transaction(async (tx) => {
-      const inputs = await resolveInputPacks(
-        tx,
-        prepItem.ingredients.map((l) => ({ id: l.repackedItem.id, name: l.repackedItem.name }))
-      );
+      const inputs = await resolveInputs(tx, prepItem.ingredients);
 
       const prepStock = await findOrCreatePrepStock(tx, prepItem, outputUnit);
 
@@ -270,7 +329,13 @@ export async function createPrepLog(req: Request, res: Response) {
         inputs,
         1
       );
-      const costByPackedStockId = new Map(breakdown.map((b) => [b.packedStockId, b.costAtUse]));
+      const costByPackedStockId = new Map(
+        breakdown.filter((b) => b.packedStockId).map((b) => [b.packedStockId!, b.costAtUse])
+      );
+      const costByRawId = new Map(
+        breakdown.filter((b) => b.rawIngredientId).map((b) => [b.rawIngredientId!, b.costAtUse])
+      );
+
       await applyPreparedIngredientYield(tx, prepStock.id, outputQty, totalRawCost, 1);
 
       const created = await tx.preparationLog.create({
@@ -287,9 +352,13 @@ export async function createPrepLog(req: Request, res: Response) {
           createdAt: preparedAtDate,
           ingredients: {
             create: inputs.map((row) => ({
-              packedStockId: row.packedStockId,
+              sourceType: row.sourceType,
+              packedStockId: row.packedStockId ?? null,
+              rawIngredientId: row.rawIngredientId ?? null,
               quantity: row.quantity,
-              costAtUse: costByPackedStockId.get(row.packedStockId) ?? 0,
+              costAtUse: (row.packedStockId
+                ? costByPackedStockId.get(row.packedStockId)
+                : costByRawId.get(row.rawIngredientId!)) ?? 0,
             })),
           },
         },
@@ -324,10 +393,6 @@ export async function createPrepLog(req: Request, res: Response) {
 /**
  * DELETE /api/prep-logs/:id
  * Reverses the batch's full effect on both pools before deleting it.
- *
- * There's deliberately no PUT: a batch is a production event, and every
- * field on it is now derived from its recipe, so there's nothing left
- * to edit — a mis-logged batch gets deleted and re-logged.
  */
 export async function deletePrepLog(req: Request, res: Response) {
   try {
@@ -339,7 +404,9 @@ export async function deletePrepLog(req: Request, res: Response) {
 
     await prisma.$transaction(async (tx) => {
       const oldInputs = existing.ingredients.map((li) => ({
-        packedStockId: li.packedStockId,
+        sourceType: li.sourceType,
+        packedStockId: li.packedStockId ?? undefined,
+        rawIngredientId: li.rawIngredientId ?? undefined,
         quantity: li.quantity,
       }));
       const { totalRawCost } = await applyPrepLogInputEffect(tx, oldInputs, -1);

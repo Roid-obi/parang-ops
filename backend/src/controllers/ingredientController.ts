@@ -749,7 +749,12 @@ export async function getIngredientUsageHistory(req: Request, res: Response) {
       // this ingredient's own unit via weightPerPack for a consistent
       // timeline.
       prisma.preparationLogIngredient.findMany({
-        where: { packedStock: { sourceIngredientId: rawIngredientId } },
+        where: {
+          OR: [
+            { rawIngredientId },
+            { packedStock: { sourceIngredientId: rawIngredientId } },
+          ],
+        },
         include: {
           log: { select: { outputName: true, assignedStaff: true, createdAt: true } },
           packedStock: { select: { packName: true, weightPerPack: true } },
@@ -803,13 +808,14 @@ export async function getIngredientUsageHistory(req: Request, res: Response) {
 
     const entries = [
       ...prepUsages.map((pu) => {
-        const quantity = pu.quantity * pu.packedStock.weightPerPack;
+        const quantity = pu.packedStock ? pu.quantity * pu.packedStock.weightPerPack : pu.quantity;
+        const via = pu.packedStock ? ` (via ${pu.packedStock.packName})` : "";
         return {
           kind: "PREP_LOG_CONSUMPTION" as const,
           date: pu.log.createdAt,
           quantity: -quantity,
           cost: -pu.costAtUse,
-          label: `Used in Prep Log: ${pu.log.outputName} (via ${pu.packedStock.packName})`,
+          label: `Used in Prep Log: ${pu.log.outputName}${via}`,
           recordedBy: pu.log.assignedStaff || null,
         };
       }),

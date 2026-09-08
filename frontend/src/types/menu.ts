@@ -21,11 +21,13 @@ export const MENU_SEGMENT_BADGE_LABELS: Record<MenuSegment, string> = {
  * A RawIngredient is never picked directly — "it is not allowed to
  * type an ingredient that are not on the Prep Log and Repacked Stock
  * datas." */
-export type IngredientSourceType = "PACKED" | "PREPARED";
+export type IngredientSourceType = "PACKED" | "PREPARED" | "REPACKED" | "RAW";
 
 export const SOURCE_TYPE_LABELS: Record<IngredientSourceType, string> = {
   PACKED: "Pack",
   PREPARED: "Prep",
+  REPACKED: "Repack",
+  RAW: "Stock",
 };
 
 export interface MenuIngredientRow {
@@ -33,6 +35,8 @@ export interface MenuIngredientRow {
   sourceType: IngredientSourceType;
   packedStockId: string | null;
   preparedIngredientId: string | null;
+  repackedItemId?: string | null;
+  rawIngredientId?: string | null;
   namaBahan: string;
   satuan: string;
   quantity: number;
