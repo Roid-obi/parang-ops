@@ -14,6 +14,8 @@ export const PREP_ITEM_INCLUDE = {
     select: {
       id: true,
       name: true,
+      expectedOutputQty: true,
+      expectedOutputUnit: true,
       prepCategory: { select: { id: true, name: true } },
       ingredients: {
         include: {

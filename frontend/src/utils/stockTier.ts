@@ -1,3 +1,5 @@
+import { getUnitConversionFactor } from "./unitConversion";
+
 export type StockTier = "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
 
 /**
@@ -6,9 +8,9 @@ export type StockTier = "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
  * expressed in either Base Unit or Purchase Unit, toggled explicitly
  * via `lowStockThresholdUnit` (click the unit label, not a dropdown).
  * Converts using the stored `weightPerPack`/`weightPerPackUnit` (e.g.
- * "2 pack" × "250 gram/pack" = a real, comparable "500 gram") when
- * `weightPerPackUnit` matches `satuan` exactly; otherwise there's no
- * general unit-conversion table to fall back on, so this returns 0
+ * "2 pack" × "250 gram/pack" = a real, comparable "500 gram"). If the
+ * units don't strictly match, it tries to use standard metric conversions
+ * (e.g. "kg" -> "gram"). If no conversion factor exists, it returns 0
  * (the threshold-based tier just won't fire — only genuine zero stock
  * flags as low). Mirrors the backend's own comparableLowStockThreshold
  * (utils/stockStatus.ts) — see its comment for the full reasoning.
@@ -26,14 +28,13 @@ export function comparableLowStockThreshold(
   if (!ingredient.planningUnit) return lowStockThreshold;
   if (ingredient.lowStockThresholdUnit === "BASE") return lowStockThreshold;
 
-  const unitsMatch =
-    ingredient.weightPerPackUnit &&
-    ingredient.satuan &&
-    ingredient.weightPerPackUnit.trim().toLowerCase() === ingredient.satuan.trim().toLowerCase();
-
-  if (unitsMatch && ingredient.weightPerPack) {
-    return lowStockThreshold * ingredient.weightPerPack;
+  if (ingredient.weightPerPackUnit && ingredient.satuan && ingredient.weightPerPack) {
+    const factor = getUnitConversionFactor(ingredient.weightPerPackUnit, ingredient.satuan);
+    if (factor !== null) {
+      return lowStockThreshold * ingredient.weightPerPack * factor;
+    }
   }
+
   return 0;
 }
 

@@ -21,6 +21,7 @@ import { fetchAllRepackedItems } from "../api/repackedItems";
 import { fetchAllIngredients } from "../api/ingredients";
 import { fetchActiveProductCategories } from "../api/categories";
 import { createMenu, updateMenu } from "../api/menus";
+import { getAlternativeUnits, convertUnit } from "../utils/unitConversion";
 import Combobox from "./Combobox";
 import CurrencyInput from "./CurrencyInput";
 import useLockBodyScroll from "./useLockBodyScroll";
@@ -32,7 +33,7 @@ function nextRowId() {
 }
 
 function emptyRow(): NewMenuIngredientInput {
-  return { rowId: nextRowId(), sourceType: "PREPARED", ingredientId: "", quantity: "" };
+  return { rowId: nextRowId(), sourceType: "PREPARED", ingredientId: "", quantity: "", inputUnit: "" };
 }
 
 const EMPTY_FORM = (): NewMenuForm => ({
@@ -68,6 +69,7 @@ function menuToForm(menu: Menu): NewMenuForm {
               ? mi.packedStockId
               : mi.preparedIngredientId) ?? "",
           quantity: String(mi.quantity),
+          inputUnit: mi.satuan,
         }))
       : [emptyRow()],
   };
@@ -233,29 +235,40 @@ export default function NewProductModal({
 
       let ref = 0;
       let curr = 0;
+      let baseUnit = "";
 
       if (row.sourceType === "PREPARED") {
         const prep = prepItemByStockId.get(row.ingredientId);
         if (prep) {
           ref = prep.referenceCostPerBaseUnit;
           curr = prep.costPerBaseUnit;
+          baseUnit = prep.baseUnit ?? "";
         }
       } else if (row.sourceType === "RAW") {
         const raw = rawById.get(row.ingredientId);
         if (raw) {
           ref = raw.referenceCostPerBaseUnit;
           curr = raw.currentCostPerBaseUnit;
+          baseUnit = raw.satuan;
         }
       } else {
         const repack = repackedById.get(row.ingredientId);
         if (repack) {
           ref = repack.referenceCostPerUnit;
           curr = repack.currentCostPerUnit;
+          baseUnit = "pack";
         }
       }
 
-      currentTotal += curr * quantity;
-      return sum + ref * quantity;
+      // Convert quantity to base unit if a different unit was selected
+      let baseQuantity = quantity;
+      if (row.inputUnit && row.inputUnit !== baseUnit) {
+        const converted = convertUnit(quantity, row.inputUnit, baseUnit);
+        if (converted !== null) baseQuantity = converted;
+      }
+
+      currentTotal += curr * baseQuantity;
+      return sum + ref * baseQuantity;
     }, 0);
 
     const buffer = computeWasteBuffer(form.wasteBufferMode, form.wasteBufferValue, cogs);
@@ -289,9 +302,27 @@ export default function NewProductModal({
     setSubmitting(true);
     setError(null);
     try {
+      // Convert quantities before saving
+      const payload = {
+        ...form,
+        ingredients: validRows.map((r) => {
+          let baseUnit = "";
+          if (r.sourceType === "PREPARED") baseUnit = prepItemByStockId.get(r.ingredientId)?.baseUnit ?? "";
+          else if (r.sourceType === "RAW") baseUnit = rawById.get(r.ingredientId)?.satuan ?? "";
+          else baseUnit = "pack";
+
+          let finalQuantity = Number(r.quantity);
+          if (r.inputUnit && r.inputUnit !== baseUnit) {
+            const converted = convertUnit(finalQuantity, r.inputUnit, baseUnit);
+            if (converted !== null) finalQuantity = converted;
+          }
+          return { ...r, quantity: String(finalQuantity) };
+        }),
+      };
+
       const saved = isEditMode
-        ? await updateMenu(menu!.id, form)
-        : await createMenu(form);
+        ? await updateMenu(menu!.id, payload)
+        : await createMenu(payload);
       onSaved(saved);
       onClose();
     } catch (err) {
@@ -422,8 +453,21 @@ export default function NewProductModal({
                   }
                 }
 
+                // If ingredient is selected but inputUnit hasn't been set yet, or if it changed, default it
+                if (picked && (!row.inputUnit || (row.inputUnit !== picked.unit && !getAlternativeUnits(picked.unit).includes(row.inputUnit)))) {
+                  row.inputUnit = picked.unit;
+                }
+                
+                const alternativeUnits = picked ? [picked.unit, ...getAlternativeUnits(picked.unit)] : [];
+
+                let baseQuantity = Number(row.quantity) || 0;
+                if (picked && row.inputUnit && row.inputUnit !== picked.unit) {
+                  const converted = convertUnit(baseQuantity, row.inputUnit, picked.unit);
+                  if (converted !== null) baseQuantity = converted;
+                }
+
                 const rowCost = picked
-                  ? (picked.referenceCost || 0) * (Number(row.quantity) || 0)
+                  ? (picked.referenceCost || 0) * baseQuantity
                   : 0;
 
                 const isPrep = row.sourceType === "PREPARED";
@@ -582,9 +626,21 @@ export default function NewProductModal({
                             placeholder="0"
                             className="input"
                           />
-                          <span className="text-xs text-parang-subtle font-mono whitespace-nowrap">
-                            {picked?.unit ?? ""}
-                          </span>
+                          {alternativeUnits.length > 1 ? (
+                            <select
+                              value={row.inputUnit || picked?.unit || ""}
+                              onChange={(e) => updateRow(row.rowId, { inputUnit: e.target.value })}
+                              className="input px-1 text-xs text-parang-text font-mono"
+                            >
+                              {alternativeUnits.map((u) => (
+                                <option key={u} value={u}>{u}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="text-xs text-parang-subtle font-mono whitespace-nowrap px-1">
+                              {picked?.unit ?? ""}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -610,15 +666,15 @@ export default function NewProductModal({
                         <span>
                           {isRaw ? (
                             <>
-                              Direct from Stock List: <strong>{row.quantity || 0} {picked.unit}</strong> @ Rp {Math.round(picked.referenceCost).toLocaleString("id-ID")}/{picked.unit}
+                              Direct from Stock List: <strong>{baseQuantity} {picked.unit}</strong> @ Rp {Math.round(picked.referenceCost).toLocaleString("id-ID")}/{picked.unit}
                             </>
                           ) : isPrep ? (
                             <>
-                              From Prep Items: <strong>{row.quantity || 0} {picked.unit}</strong> @ Rp {Math.round(picked.referenceCost).toLocaleString("id-ID")}/{picked.unit}
+                              From Prep Items: <strong>{baseQuantity} {picked.unit}</strong> @ Rp {Math.round(picked.referenceCost).toLocaleString("id-ID")}/{picked.unit}
                             </>
                           ) : (
                             <>
-                              Repacked Item: <strong>{row.quantity || 0} pack</strong>
+                              Repacked Item: <strong>{baseQuantity} pack</strong>
                               {picked.packSize ? ` (${picked.packSize} ${picked.baseUnit}/pack)` : ""} @ Rp {Math.round(picked.referenceCost).toLocaleString("id-ID")}/pack
                             </>
                           )}

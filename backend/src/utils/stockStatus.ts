@@ -1,4 +1,5 @@
 import { StockStatus, PrepStockHealth } from "@prisma/client";
+import { getUnitConversionFactor } from "./unitConversion";
 
 const EXPIRY_WARNING_DAYS = 3; // days before expiry to flag as low/at-risk
 const DEFAULT_LOW_STOCK_THRESHOLD = 2;
@@ -14,14 +15,9 @@ const DEFAULT_LOW_STOCK_THRESHOLD = 2;
  * `stok` would be meaningless — so whenever the threshold is
  * expressed in the Purchase Unit, this converts it using the stored
  * `weightPerPack`/`weightPerPackUnit` (e.g. "2 pack" × "250 gram/pack"
- * = a real, comparable "500 gram"), as long as `weightPerPackUnit`
- * matches `satuan` exactly. If it doesn't match (or wasn't filled in),
- * there's no general unit-conversion table to fall back on (no "1 kg =
- * 1000 gram" logic here), so this returns 0 instead — meaning the
- * threshold-based LOW_STOCK tier just won't fire for that ingredient;
- * it'll only ever flag as low when it's genuinely out (stok <= 0) or
- * expired. When the threshold is already in the Base Unit, no
- * conversion is needed at all.
+ * = a real, comparable "500 gram"). If the units don't strictly match,
+ * it tries to use standard metric conversions (e.g. "kg" -> "gram").
+ * If no conversion factor exists, it returns 0.
  */
 export function comparableLowStockThreshold(
   lowStockThreshold: number | undefined,
@@ -41,14 +37,13 @@ export function comparableLowStockThreshold(
   // conversion needed.
   if (ingredient.lowStockThresholdUnit === "BASE") return lowStockThreshold;
 
-  const unitsMatch =
-    ingredient.weightPerPackUnit &&
-    ingredient.satuan &&
-    ingredient.weightPerPackUnit.trim().toLowerCase() === ingredient.satuan.trim().toLowerCase();
-
-  if (unitsMatch && ingredient.weightPerPack) {
-    return lowStockThreshold * ingredient.weightPerPack;
+  if (ingredient.weightPerPackUnit && ingredient.satuan && ingredient.weightPerPack) {
+    const factor = getUnitConversionFactor(ingredient.weightPerPackUnit, ingredient.satuan);
+    if (factor !== null) {
+      return lowStockThreshold * ingredient.weightPerPack * factor;
+    }
   }
+
   return 0;
 }
 

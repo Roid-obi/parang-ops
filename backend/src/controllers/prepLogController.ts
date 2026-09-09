@@ -303,19 +303,8 @@ export async function createPrepLog(req: Request, res: Response) {
       return res.status(400).json({ message: `"${prepItem.name}" has no ingredients defined.` });
     }
 
-    // Output is the recipe's own total
-    const outputQty = prepItem.ingredients.reduce((sum, l) => {
-      if (l.sourceType === "RAW" || (!l.repackedItem && l.rawIngredient)) {
-        return sum + l.quantity;
-      }
-      return sum + (l.repackedItem?.packSize ?? 0) * (l.quantity ?? 1);
-    }, 0);
-
-    const firstIng = prepItem.ingredients[0];
-    const outputUnit =
-      firstIng?.sourceType === "RAW" || (!firstIng?.repackedItem && firstIng?.rawIngredient)
-        ? firstIng?.rawIngredient?.satuan ?? "unit"
-        : firstIng?.repackedItem?.sourceIngredient?.satuan ?? "unit";
+    const outputQty = prepItem.expectedOutputQty ?? 1;
+    const outputUnit = prepItem.expectedOutputUnit ?? "unit";
 
     const preparedAtDate = preparedAt ? new Date(preparedAt) : new Date();
 
