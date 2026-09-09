@@ -79,6 +79,8 @@ export const menuInclude = {
             select: {
               id: true,
               name: true,
+              expectedOutputQty: true,
+              expectedOutputUnit: true,
               ingredients: {
                 include: {
                   rawIngredient: {

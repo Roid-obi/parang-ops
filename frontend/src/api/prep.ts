@@ -136,6 +136,8 @@ function itemPayload(form: NewPrepItemForm) {
         quantity: Number(i.quantity) || 1,
       })),
     status: form.status,
+    outputQty: form.outputQty,
+    outputUnit: form.outputUnit,
   };
 }
 

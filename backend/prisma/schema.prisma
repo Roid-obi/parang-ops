@@ -932,9 +932,11 @@ model PrepItem {
   name           String
   prepCategory   PrepCategory   @relation(fields: [prepCategoryId], references: [id], onDelete: Restrict)
   prepCategoryId String         @map("prep_category_id")
-  status         CategoryStatus @default(ACTIVE)
-  createdAt      DateTime       @default(now()) @map("created_at")
-  updatedAt      DateTime       @updatedAt @map("updated_at")
+  status             CategoryStatus @default(ACTIVE)
+  expectedOutputQty  Float          @default(1) @map("expected_output_qty")
+  expectedOutputUnit String         @default("unit") @map("expected_output_unit")
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
 
   ingredients PrepItemIngredient[]
   prepLogs    PreparationLog[]

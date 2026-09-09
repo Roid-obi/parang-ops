@@ -1,4 +1,5 @@
 import { unitCostOf } from "./recipeCost";
+import { convertUnit } from "./unitConversion";
 
 /**
  * The one place the four-level cost hierarchy is defined:
@@ -38,6 +39,7 @@ const ZERO: CostPair = { reference: 0, current: 0 };
 /* ------------------------------------------------------------------ */
 
 type StockItemCostInput = {
+  satuan?: string;
   pricePerUnit?: number | null;
   planningUnit?: string | null;
   weightPerPack?: number | null;
@@ -103,6 +105,7 @@ type PrepItemIngredientCostInput = {
 
 type PrepItemCostInput = {
   ingredients: PrepItemIngredientCostInput[];
+  expectedOutputQty?: number;
 };
 
 export interface PrepItemCosts {
@@ -130,7 +133,7 @@ export interface PrepItemCosts {
 export function prepItemCosts(item: PrepItemCostInput): PrepItemCosts {
   let referenceCost = 0;
   let currentCost = 0;
-  let outputQty = 0;
+  let outputQty = item.expectedOutputQty ?? 1;
 
   for (const line of item.ingredients) {
     if (line.sourceType === "RAW" || (line.rawIngredient && !line.repackedItem)) {
@@ -139,14 +142,12 @@ export function prepItemCosts(item: PrepItemCostInput): PrepItemCosts {
         const qty = line.quantity ?? 1;
         referenceCost += source.reference * qty;
         currentCost += source.current * qty;
-        outputQty += qty;
       }
     } else if (line.repackedItem) {
       const packs = line.quantity ?? 1;
       const cost = repackedItemCosts(line.repackedItem);
       referenceCost += cost.reference * packs;
       currentCost += cost.current * packs;
-      outputQty += line.repackedItem.packSize * packs;
     }
   }
 
