@@ -304,8 +304,14 @@ export default function NewIngredientModal({
                   onChange={updateBaseUnit}
                   builtInUnits={BASE_UNITS}
                   storageKey={CUSTOM_UNIT_KEYS.base}
+                  disabled={isEditMode}
                 />
               </div>
+              {isEditMode && (
+                <p className="text-xs text-parang-subtle mt-1.5 px-1">
+                  Base Unit cannot be changed once created to protect existing data.
+                </p>
+              )}
             </Field>
 
             <Field label="Purchase Unit" required hint="The unit this item is bought in.">
@@ -446,11 +452,13 @@ function UnitSelect({
   onChange,
   builtInUnits,
   storageKey,
+  disabled,
 }: {
   value: string;
   onChange: (unit: string) => void;
   builtInUnits: string[];
   storageKey: string;
+  disabled?: boolean;
 }) {
   const [customUnits, setCustomUnits] = useState<string[]>(() => loadCustomUnits(storageKey));
   const [adding, setAdding] = useState(false);
@@ -506,7 +514,8 @@ function UnitSelect({
         }
         onChange(e.target.value);
       }}
-      className="input w-28"
+      disabled={disabled}
+      className={`input w-28 ${disabled ? "bg-gray-50 text-parang-subtle cursor-not-allowed" : ""}`}
     >
       <option value="">Select...</option>
       {options.map((unit) => (
