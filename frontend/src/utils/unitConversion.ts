@@ -48,10 +48,10 @@ export function convertUnit(quantity: number, fromUnit: string, toUnit: string):
 export function getAlternativeUnits(baseUnit: string): string[] {
   const unit = baseUnit.trim().toLowerCase();
   
-  if (["kg", "kilogram", "kilograms"].includes(unit)) return ["gram", "g"];
+  if (["kg", "kilogram", "kilograms"].includes(unit)) return ["gram"];
   if (["g", "gram", "grams", "gr"].includes(unit)) return ["kg"];
   
-  if (["l", "liter", "liters", "litre", "litres"].includes(unit)) return ["ml"];
+  if (["l", "liter", "liters", "litre", "litres"].includes(unit)) return ["mL"];
   if (["ml", "milliliter", "milliliters", "millilitre", "millilitres"].includes(unit)) return ["L"];
   
   return [];

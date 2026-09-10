@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { MoreVertical, Pencil, Trash2 } from "lucide-react";
 
 /**
@@ -20,22 +21,92 @@ export default function RowActionsMenu({
   label: string;
 }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     function handleClickOutside(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (buttonRef.current && buttonRef.current.contains(e.target as Node)) return;
+      if (menuRef.current && menuRef.current.contains(e.target as Node)) return;
+      setOpen(false);
     }
+    
+    function handleScroll() {
+      setOpen(false);
+    }
+
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    window.addEventListener("scroll", handleScroll, true);
+    window.addEventListener("resize", handleScroll);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("scroll", handleScroll, true);
+      window.removeEventListener("resize", handleScroll);
+    };
   }, [open]);
 
+  let menu = null;
+  if (open && buttonRef.current) {
+    const rect = buttonRef.current.getBoundingClientRect();
+    const menuHeight = 84; // approx height of menu (py-1 + 2 items)
+    const goesOffBottom = rect.bottom + 4 + menuHeight > window.innerHeight;
+    
+    const style: React.CSSProperties = {
+      position: 'fixed',
+      top: goesOffBottom ? rect.top - menuHeight - 4 : rect.bottom + 4,
+      right: window.innerWidth - rect.right,
+      zIndex: 9999,
+    };
+
+    menu = createPortal(
+      <div
+        ref={menuRef}
+        role="menu"
+        style={style}
+        className="w-36 bg-white rounded-md border border-parang-outline/40 shadow-lg py-1"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          role="menuitem"
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen(false);
+            onEdit();
+          }}
+          className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-parang-text hover:bg-gray-50"
+        >
+          <Pencil className="w-4 h-4 text-accent-primary" />
+          Edit
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen(false);
+            onDelete();
+          }}
+          className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-status-error hover:bg-status-lowBg"
+        >
+          <Trash2 className="w-4 h-4" />
+          Delete
+        </button>
+      </div>,
+      document.body
+    );
+  }
+
   return (
-    <div className="relative inline-block" ref={ref} onClick={(e) => e.stopPropagation()}>
+    <>
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
         className="p-1.5 rounded-md text-parang-subtle hover:text-parang-text hover:bg-gray-100"
         aria-label={`Actions for ${label}`}
         aria-haspopup="menu"
@@ -43,38 +114,7 @@ export default function RowActionsMenu({
       >
         <MoreVertical className="w-4 h-4" />
       </button>
-
-      {open && (
-        <div
-          role="menu"
-          className="absolute right-0 top-full mt-1 w-36 bg-white rounded-md border border-parang-outline/40 shadow-lg z-20 py-1"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              onEdit();
-            }}
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-parang-text hover:bg-gray-50"
-          >
-            <Pencil className="w-4 h-4 text-accent-primary" />
-            Edit
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              onDelete();
-            }}
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-status-error hover:bg-status-lowBg"
-          >
-            <Trash2 className="w-4 h-4" />
-            Delete
-          </button>
-        </div>
-      )}
-    </div>
+      {menu}
+    </>
   );
 }
