@@ -124,9 +124,9 @@ export default function NewRepackedItemModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 animate-fade-in">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-lg animate-scale-in max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider sticky top-0 bg-white">
+        <div className="sticky top-0 flex items-center justify-between px-6 py-4 bg-white border-b border-parang-divider">
           <h2 className="text-lg font-semibold text-parang-text">
             {isEditMode ? "Edit Repacked Item" : "Add Repacked Items"}
           </h2>
@@ -203,7 +203,7 @@ export default function NewRepackedItemModal({
                     value={form.packSize}
                     onChange={(e) => updateField("packSize", e.target.value)}
                     placeholder="0.00"
-                    className="input pr-12 font-mono"
+                    className="pr-20 font-mono input"
                   />
                   <div className="absolute right-0 top-0 bottom-0 flex items-center pr-1.5">
                     {alternativeUnits.length > 1 ? (
@@ -217,7 +217,7 @@ export default function NewRepackedItemModal({
                         ))}
                       </select>
                     ) : (
-                      <span className="text-xs font-medium text-parang-subtle pr-1 pointer-events-none">
+                      <span className="pr-1 text-xs font-medium pointer-events-none text-parang-subtle">
                         {source?.satuan || "—"}
                       </span>
                     )}
@@ -252,21 +252,21 @@ export default function NewRepackedItemModal({
           </div>
 
           {error && (
-            <p className="text-sm text-status-low bg-status-lowBg rounded-md px-3 py-2">{error}</p>
+            <p className="px-3 py-2 text-sm rounded-md text-status-low bg-status-lowBg">{error}</p>
           )}
 
           <div className="flex justify-end gap-3 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-md border border-parang-outline text-parang-text text-sm font-medium hover:bg-gray-50"
+              className="px-4 py-2 text-sm font-medium border rounded-md border-parang-outline text-parang-text hover:bg-gray-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep disabled:opacity-50"
+              className="px-4 py-2 text-sm font-medium text-white rounded-md bg-accent-primary hover:bg-accent-primaryDeep disabled:opacity-50"
             >
               {submitting ? "Saving..." : "Save Item"}
             </button>
@@ -295,7 +295,7 @@ function Field({
         {required && <span className="text-status-low"> *</span>}
       </span>
       {children}
-      {hint && <span className="block text-xs text-parang-subtle mt-1">{hint}</span>}
+      {hint && <span className="block mt-1 text-xs text-parang-subtle">{hint}</span>}
     </label>
   );
 }

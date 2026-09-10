@@ -179,9 +179,9 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 animate-fade-in">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl animate-scale-in max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider sticky top-0 bg-white z-10">
+        <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 bg-white border-b border-parang-divider">
           <div>
             <h2 className="text-lg font-semibold text-parang-text">
               {isEditMode ? "Edit Prep Item" : "Add Prep Items"}
@@ -212,7 +212,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
           </Field>
 
           {categories.length === 0 && (
-            <p className="text-xs text-parang-subtle bg-info-container rounded-md px-3 py-2">
+            <p className="px-3 py-2 text-xs rounded-md text-parang-subtle bg-info-container">
               No active prep categories yet — add one on Category List › Prep Categories first.
             </p>
           )}
@@ -351,7 +351,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
                             value={row.quantity}
                             onChange={(e) => updateRow(row.rowId, { quantity: e.target.value })}
                             placeholder="Qty"
-                            className="input text-right pr-12 font-mono"
+                            className="pr-20 font-mono text-right input"
                           />
                           <div className="absolute right-0 top-0 bottom-0 flex items-center pr-1.5">
                             {isRaw && alternativeUnits.length > 1 ? (
@@ -365,7 +365,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
                                 ))}
                               </select>
                             ) : (
-                              <span className="text-xs font-medium text-parang-subtle pr-1 pointer-events-none">
+                              <span className="pr-1 text-xs font-medium pointer-events-none text-parang-subtle">
                                 {isRaw ? unitLabel : "pack"}
                               </span>
                             )}
@@ -376,7 +376,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
 
                     {/* Calculated Line Info */}
                     {row.itemId && (
-                      <div className="flex items-center justify-between text-xs text-parang-subtle px-1 pt-1 border-t border-gray-200/60">
+                      <div className="flex items-center justify-between px-1 pt-1 text-xs border-t text-parang-subtle border-gray-200/60">
                         <span>
                           {isRaw ? (
                             <>Direct from Stock List: <strong>{baseQuantity} {unitLabel}</strong></>
@@ -401,7 +401,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
             <button
               type="button"
               onClick={addRow}
-              className="flex items-center gap-2 text-sm font-semibold text-accent-primary mt-3 mx-auto hover:underline"
+              className="flex items-center gap-2 mx-auto mt-3 text-sm font-semibold text-accent-primary hover:underline"
             >
               <Plus className="w-4 h-4" />
               Add Another Ingredient
@@ -419,12 +419,12 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
                   value={form.outputQty}
                   onChange={(e) => setForm((p) => ({ ...p, outputQty: e.target.value }))}
                   placeholder="e.g. 1.5"
-                  className="input font-mono flex-1"
+                  className="flex-1 font-mono input"
                 />
                 <select
                   value={form.outputUnit}
                   onChange={(e) => setForm((p) => ({ ...p, outputUnit: e.target.value }))}
-                  className="input font-mono w-28 shrink-0"
+                  className="font-mono input w-28 shrink-0"
                 >
                   <option value="ml">ml</option>
                   <option value="L">L (Liter)</option>
@@ -461,21 +461,21 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
 
 
           {error && (
-            <p className="text-sm text-status-low bg-status-lowBg rounded-md px-3 py-2">{error}</p>
+            <p className="px-3 py-2 text-sm rounded-md text-status-low bg-status-lowBg">{error}</p>
           )}
 
           <div className="flex justify-end gap-3 pt-3 border-t border-parang-divider">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-md border border-parang-outline text-parang-text text-sm font-medium hover:bg-gray-50"
+              className="px-4 py-2 text-sm font-medium border rounded-md border-parang-outline text-parang-text hover:bg-gray-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep disabled:opacity-50 transition-colors shadow-sm"
+              className="px-5 py-2 text-sm font-medium text-white transition-colors rounded-md shadow-sm bg-accent-primary hover:bg-accent-primaryDeep disabled:opacity-50"
             >
               {submitting ? "Saving..." : "Save Item"}
             </button>
@@ -504,7 +504,7 @@ function Field({
         {required && <span className="text-status-low"> *</span>}
       </span>
       {children}
-      {hint && <span className="block text-xs text-parang-subtle mt-1">{hint}</span>}
+      {hint && <span className="block mt-1 text-xs text-parang-subtle">{hint}</span>}
     </label>
   );
 }
