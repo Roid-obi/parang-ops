@@ -1,3 +1,4 @@
+import { API_URL } from "./config";
 import {
   EditPreparedIngredientForm,
   NewPreparedIngredientForm,
@@ -7,7 +8,7 @@ import {
 } from "../types/preparedIngredient";
 import { UsageHistoryEntry } from "../types/rawIngredientStock";
 
-const BASE_URL = "/api/prepared-ingredients";
+const BASE_URL = `${API_URL}/api/prepared-ingredients`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

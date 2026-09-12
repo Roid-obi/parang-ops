@@ -1,3 +1,4 @@
+import { API_URL } from "./config";
 import { PaginatedResponse } from "../types/ingredient";
 import {
   CategoryFilterState,
@@ -8,8 +9,8 @@ import {
   ProductCategoryDetail,
 } from "../types/category";
 
-const INVENTORY_BASE_URL = "/api/inventory-categories";
-const PRODUCT_BASE_URL = "/api/product-categories";
+const INVENTORY_BASE_URL = `${API_URL}/api/inventory-categories`;
+const PRODUCT_BASE_URL = `${API_URL}/api/product-categories`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

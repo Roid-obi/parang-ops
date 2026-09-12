@@ -1,6 +1,7 @@
+import { API_URL } from "./config";
 import { NewPurchaseForm, Purchase } from "../types/purchase";
 
-const BASE_URL = "/api/purchases";
+const BASE_URL = `${API_URL}/api/purchases`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

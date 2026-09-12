@@ -1,6 +1,7 @@
+import { API_URL } from "./config";
 import { NewTransactionForm, PaginatedTransactions, Transaction } from "../types/transaction";
 
-const BASE_URL = "/api/transactions";
+const BASE_URL = `${API_URL}/api/transactions`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

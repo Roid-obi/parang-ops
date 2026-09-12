@@ -1,3 +1,4 @@
+import { API_URL } from "./config";
 import {
   FilterState,
   IngredientTaxonomy,
@@ -8,7 +9,7 @@ import {
 import { PurchaseFilterState } from "../types/purchase";
 import { RecordAdjustmentForm, UsageHistoryEntry } from "../types/rawIngredientStock";
 
-const BASE_URL = "/api/ingredients";
+const BASE_URL = `${API_URL}/api/ingredients`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

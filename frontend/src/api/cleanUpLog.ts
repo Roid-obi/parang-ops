@@ -1,6 +1,7 @@
+import { API_URL } from "./config";
 import { CleanUpHistoryDay, CleanUpSession, CleanUpTask, NewCleanUpTaskForm } from "../types/cleanUpLog";
 
-const BASE_URL = "/api/cleanup-tasks";
+const BASE_URL = `${API_URL}/api/cleanup-tasks`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

@@ -1,3 +1,4 @@
+import { API_URL } from "./config";
 import {
   ChartData,
   ChartView,
@@ -15,18 +16,18 @@ async function handleResponse<T>(res: Response): Promise<T> {
 }
 
 export async function fetchSalesSummary(period: Period): Promise<SalesSummary> {
-  const res = await fetch(`/api/analytics/summary?period=${period}`);
+  const res = await fetch(`${API_URL}/api/analytics/summary?period=${period}`);
   return handleResponse(res);
 }
 
 export async function fetchChart(view: ChartView, period: Period): Promise<ChartData> {
-  const res = await fetch(`/api/analytics/chart?view=${view}&period=${period}`);
+  const res = await fetch(`${API_URL}/api/analytics/chart?view=${view}&period=${period}`);
   return handleResponse(res);
 }
 
 export async function fetchPaymentConversion(
   period: Period
 ): Promise<PaymentConversionData> {
-  const res = await fetch(`/api/analytics/payment-conversion?period=${period}`);
+  const res = await fetch(`${API_URL}/api/analytics/payment-conversion?period=${period}`);
   return handleResponse(res);
 }

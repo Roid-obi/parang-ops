@@ -1,10 +1,11 @@
+import { API_URL } from "./config";
 import { 
   AdjustmentCategory, 
   InventoryAdjustment, 
   CreateAdjustmentParams 
 } from "../types/inventoryAdjustment";
 
-const BASE_URL = "/api/inventory-adjustments";
+const BASE_URL = `${API_URL}/api/inventory-adjustments`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
