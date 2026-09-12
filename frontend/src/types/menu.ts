@@ -103,6 +103,7 @@ export interface NewMenuIngredientInput {
   sourceType: IngredientSourceType;
   ingredientId: string;
   quantity: string;
+  inputUnit?: string; // the display unit chosen by the user in the UI, if different from the base unit
 }
 
 export interface NewMenuForm {

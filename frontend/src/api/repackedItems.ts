@@ -1,3 +1,4 @@
+import { API_URL } from "./config";
 import { PaginatedResponse } from "../types/ingredient";
 import {
   NewRepackedItemForm,
@@ -7,7 +8,7 @@ import {
   RepackedItemFilterState,
 } from "../types/repackedItem";
 
-const BASE_URL = "/api/repacked-items";
+const BASE_URL = `${API_URL}/api/repacked-items`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

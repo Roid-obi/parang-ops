@@ -1,6 +1,7 @@
+import { API_URL } from "./config";
 import { NewStaffForm, PaginatedStaff, Staff, StaffFilters } from "../types/staff";
 
-const BASE_URL = "/api/staff";
+const BASE_URL = `${API_URL}/api/staff`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

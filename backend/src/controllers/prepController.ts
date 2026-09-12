@@ -276,8 +276,8 @@ function serializePrepItem(item: any) {
     prepCategoryName: item.prepCategory?.name ?? null,
     prepStockId: item.prepStock?.id ?? null,
     ingredients,
-    outputQty: costs.outputQty,
-    baseUnit: ingredients[0]?.unit ?? null,
+    outputQty: item.expectedOutputQty ?? 1,
+    baseUnit: item.expectedOutputUnit ?? "unit",
     referenceCost: costs.referenceCost,
     currentCost: costs.currentCost,
     costPerYield: costs.costPerYield,
@@ -499,12 +499,23 @@ async function validatePrepItem(body: any) {
     }
   }
 
+  const parsedOutputQty = Number(body.outputQty ?? 1);
+  if (isNaN(parsedOutputQty) || parsedOutputQty <= 0) {
+    return { error: "Output quantity must be a positive number" };
+  }
+  const parsedOutputUnit = String(body.outputUnit ?? "unit").trim();
+  if (!parsedOutputUnit) {
+    return { error: "Output unit is required" };
+  }
+
   return {
     data: {
       name,
       prepCategoryId,
       ingredients: parsedIngredients,
       status: body.status ?? "ACTIVE",
+      expectedOutputQty: parsedOutputQty,
+      expectedOutputUnit: parsedOutputUnit,
     },
   };
 }
@@ -540,39 +551,13 @@ async function ensurePrepStock(
   });
 }
 
-/** The unit a recipe's output is measured in — its first ingredient's
- * base unit, same rule serializePrepItem uses for `baseUnit`. */
-async function outputUnitFor(
-  tx: Prisma.TransactionClient,
-  ingredients: { sourceType: "REPACKED" | "RAW"; repackedItemId: string | null; rawIngredientId: string | null }[]
-) {
-  const first = ingredients[0];
-  if (!first) return "unit";
 
-  if (first.sourceType === "RAW" && first.rawIngredientId) {
-    const raw = await tx.rawIngredient.findUnique({
-      where: { id: first.rawIngredientId },
-      select: { satuan: true },
-    });
-    return raw?.satuan ?? "unit";
-  }
-
-  if (first.repackedItemId) {
-    const repacked = await tx.repackedItem.findUnique({
-      where: { id: first.repackedItemId },
-      include: { sourceIngredient: { select: { satuan: true } } },
-    });
-    return repacked?.sourceIngredient.satuan ?? "unit";
-  }
-
-  return "unit";
-}
 
 export async function createPrepItem(req: Request, res: Response) {
   try {
     const result = await validatePrepItem(req.body);
     if (result.error) return res.status(400).json({ message: result.error });
-    const { name, prepCategoryId, ingredients, status } = result.data!;
+    const { name, prepCategoryId, ingredients, status, expectedOutputQty, expectedOutputUnit } = result.data!;
 
     const created = await prisma.$transaction(async (tx) => {
       const created = await tx.prepItem.create({
@@ -580,6 +565,8 @@ export async function createPrepItem(req: Request, res: Response) {
           name,
           prepCategoryId,
           status,
+          expectedOutputQty,
+          expectedOutputUnit,
           ingredients: {
             create: ingredients.map((ing) => ({
               sourceType: ing.sourceType,
@@ -590,7 +577,7 @@ export async function createPrepItem(req: Request, res: Response) {
           },
         },
       });
-      await ensurePrepStock(tx, created, await outputUnitFor(tx, ingredients));
+      await ensurePrepStock(tx, created, expectedOutputUnit);
       return tx.prepItem.findUniqueOrThrow({
         where: { id: created.id },
         include: PREP_ITEM_INCLUDE,
@@ -620,9 +607,11 @@ export async function updatePrepItem(req: Request, res: Response) {
       ingredients: req.body.ingredients,
       repackedItemIds: req.body.repackedItemIds,
       status: req.body.status ?? existing.status,
+      outputQty: req.body.outputQty ?? existing.expectedOutputQty,
+      outputUnit: req.body.outputUnit ?? existing.expectedOutputUnit,
     });
     if (result.error) return res.status(400).json({ message: result.error });
-    const { name, prepCategoryId, ingredients, status } = result.data!;
+    const { name, prepCategoryId, ingredients, status, expectedOutputQty, expectedOutputUnit } = result.data!;
 
     const updated = await prisma.$transaction(async (tx) => {
       await tx.prepItemIngredient.deleteMany({ where: { prepItemId: req.params.id } });
@@ -632,6 +621,8 @@ export async function updatePrepItem(req: Request, res: Response) {
           name,
           prepCategoryId,
           status,
+          expectedOutputQty,
+          expectedOutputUnit,
           ingredients: {
             create: ingredients.map((ing) => ({
               sourceType: ing.sourceType,
@@ -642,7 +633,7 @@ export async function updatePrepItem(req: Request, res: Response) {
           },
         },
       });
-      await ensurePrepStock(tx, edited, await outputUnitFor(tx, ingredients));
+      await ensurePrepStock(tx, edited, expectedOutputUnit);
       return tx.prepItem.findUniqueOrThrow({
         where: { id: edited.id },
         include: PREP_ITEM_INCLUDE,

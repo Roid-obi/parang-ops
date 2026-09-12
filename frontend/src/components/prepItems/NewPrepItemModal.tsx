@@ -15,6 +15,7 @@ import { RawIngredient } from "../../types/ingredient";
 import { fetchActivePrepCategories, createPrepItem, updatePrepItem } from "../../api/prep";
 import { fetchAllRepackedItems } from "../../api/repackedItems";
 import { fetchAllIngredients } from "../../api/ingredients";
+import { getAlternativeUnits, convertUnit } from "../../utils/unitConversion";
 import Combobox from "../Combobox";
 import useLockBodyScroll from "../useLockBodyScroll";
 
@@ -45,8 +46,11 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
             sourceType: i.sourceType ?? "REPACKED",
             itemId: (i.sourceType === "RAW" ? i.rawIngredientId : i.repackedItemId) ?? "",
             quantity: String(i.sourceType === "RAW" ? i.qty : i.packCount ?? 1),
+            inputUnit: i.sourceType === "RAW" ? (i as any).unit : "pack",
           })),
           status: prepItem.status,
+          outputQty: String(prepItem.outputQty ?? 1),
+          outputUnit: prepItem.baseUnit ?? "ml",
         }
       : EMPTY_PREP_ITEM_FORM
   );
@@ -74,39 +78,6 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
     [rawIngredients]
   );
 
-  // Derive running output quantity & base unit
-  const ingredientStats = useMemo(() => {
-    let totalQty = 0;
-    let primaryUnit = "";
-    const units = new Set<string>();
-
-    for (const row of form.ingredients) {
-      if (!row.itemId) continue;
-      const numQty = parseFloat(row.quantity) || 0;
-
-      if (row.sourceType === "RAW") {
-        const raw = rawById.get(row.itemId);
-        if (raw) {
-          totalQty += numQty;
-          if (!primaryUnit) primaryUnit = raw.satuan;
-          units.add(raw.satuan);
-        }
-      } else {
-        const repacked = repackedById.get(row.itemId);
-        if (repacked) {
-          totalQty += repacked.packSize * numQty;
-          if (!primaryUnit) primaryUnit = repacked.baseUnit;
-          units.add(repacked.baseUnit);
-        }
-      }
-    }
-
-    return {
-      totalQty,
-      primaryUnit,
-      mixedUnits: units.size > 1,
-    };
-  }, [form.ingredients, repackedById, rawById]);
 
   function updateRow(rowId: string, patch: Partial<NewPrepItemIngredientRow>) {
     setForm((prev) => ({
@@ -156,6 +127,16 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
       }
     }
 
+    const outQ = parseFloat(form.outputQty);
+    if (isNaN(outQ) || outQ <= 0) {
+      setError("Output Qty must be a positive number.");
+      return;
+    }
+    if (!form.outputUnit.trim()) {
+      setError("Output Unit is required.");
+      return;
+    }
+
     // Check duplicates by sourceType + itemId
     const keys = picked.map((i) => `${i.sourceType}:${i.itemId}`);
     if (new Set(keys).size !== keys.length) {
@@ -166,10 +147,27 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
     setSubmitting(true);
     setError(null);
     try {
+      // Convert quantities before saving
+      const payload = {
+        ...form,
+        ingredients: picked.map((r) => {
+          let baseUnit = "";
+          if (r.sourceType === "RAW") baseUnit = rawById.get(r.itemId)?.satuan ?? "";
+          else baseUnit = "pack";
+
+          let finalQuantity = Number(r.quantity);
+          if (r.inputUnit && r.inputUnit !== baseUnit) {
+            const converted = convertUnit(finalQuantity, r.inputUnit, baseUnit);
+            if (converted !== null) finalQuantity = converted;
+          }
+          return { ...r, quantity: String(finalQuantity) };
+        }),
+      };
+
       if (isEditMode) {
-        await updatePrepItem(prepItem!.id, form);
+        await updatePrepItem(prepItem!.id, payload);
       } else {
-        await createPrepItem(form);
+        await createPrepItem(payload);
       }
       onSaved();
       onClose();
@@ -181,9 +179,9 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 animate-fade-in">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl animate-scale-in max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider sticky top-0 bg-white z-10">
+        <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 bg-white border-b border-parang-divider">
           <div>
             <h2 className="text-lg font-semibold text-parang-text">
               {isEditMode ? "Edit Prep Item" : "Add Prep Items"}
@@ -214,7 +212,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
           </Field>
 
           {categories.length === 0 && (
-            <p className="text-xs text-parang-subtle bg-info-container rounded-md px-3 py-2">
+            <p className="px-3 py-2 text-xs rounded-md text-parang-subtle bg-info-container">
               No active prep categories yet — add one on Category List › Prep Categories first.
             </p>
           )}
@@ -269,6 +267,19 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
                     label: it.namaBahan,
                     meta: `Stock: ${it.stok} ${it.satuan}`,
                   }));
+
+                // Default input unit if unset
+                if (isRaw && pickedRaw && (!row.inputUnit || (row.inputUnit !== pickedRaw.satuan && !getAlternativeUnits(pickedRaw.satuan).includes(row.inputUnit)))) {
+                  row.inputUnit = pickedRaw.satuan;
+                }
+                
+                const alternativeUnits = isRaw && pickedRaw ? [pickedRaw.satuan, ...getAlternativeUnits(pickedRaw.satuan)] : [];
+
+                let baseQuantity = Number(row.quantity) || 0;
+                if (isRaw && pickedRaw && row.inputUnit && row.inputUnit !== pickedRaw.satuan) {
+                  const converted = convertUnit(baseQuantity, row.inputUnit, pickedRaw.satuan);
+                  if (converted !== null) baseQuantity = converted;
+                }
 
                 return (
                   <div
@@ -340,21 +351,35 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
                             value={row.quantity}
                             onChange={(e) => updateRow(row.rowId, { quantity: e.target.value })}
                             placeholder="Qty"
-                            className="input text-right pr-12 font-mono"
+                            className="pr-20 font-mono text-right input"
                           />
-                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-medium text-parang-subtle pointer-events-none">
-                            {isRaw ? unitLabel : "pack"}
-                          </span>
+                          <div className="absolute right-0 top-0 bottom-0 flex items-center pr-1.5">
+                            {isRaw && alternativeUnits.length > 1 ? (
+                              <select
+                                value={row.inputUnit || unitLabel}
+                                onChange={(e) => updateRow(row.rowId, { inputUnit: e.target.value })}
+                                className="input h-8 py-0 pl-1.5 pr-6 text-xs text-parang-text font-mono border-0 focus:ring-0 bg-transparent"
+                              >
+                                {alternativeUnits.map((u) => (
+                                  <option key={u} value={u}>{u}</option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="pr-1 text-xs font-medium pointer-events-none text-parang-subtle">
+                                {isRaw ? unitLabel : "pack"}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
 
                     {/* Calculated Line Info */}
                     {row.itemId && (
-                      <div className="flex items-center justify-between text-xs text-parang-subtle px-1 pt-1 border-t border-gray-200/60">
+                      <div className="flex items-center justify-between px-1 pt-1 text-xs border-t text-parang-subtle border-gray-200/60">
                         <span>
                           {isRaw ? (
-                            <>Direct from Stock List: <strong>{row.quantity || 0} {unitLabel}</strong></>
+                            <>Direct from Stock List: <strong>{baseQuantity} {unitLabel}</strong></>
                           ) : (
                             <>
                               {pickedRepacked ? (
@@ -376,7 +401,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
             <button
               type="button"
               onClick={addRow}
-              className="flex items-center gap-2 text-sm font-semibold text-accent-primary mt-3 mx-auto hover:underline"
+              className="flex items-center gap-2 mx-auto mt-3 text-sm font-semibold text-accent-primary hover:underline"
             >
               <Plus className="w-4 h-4" />
               Add Another Ingredient
@@ -385,21 +410,32 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
 
           {/* Output Total & Status */}
           <div className="grid grid-cols-2 gap-4 pt-2">
-            <Field label="Output Qty" hint="Auto — total yield of all ingredients above.">
+            <Field label="Output Qty & Unit" hint="Final yield of this recipe batch." required>
               <div className="flex items-center gap-2">
                 <input
-                  type="text"
-                  readOnly
-                  value={
-                    ingredientStats.totalQty
-                      ? ingredientStats.totalQty.toLocaleString("id-ID")
-                      : "0.00"
-                  }
-                  className="input bg-info-container text-parang-text font-mono font-semibold"
+                  type="number"
+                  step="any"
+                  min="0.01"
+                  value={form.outputQty}
+                  onChange={(e) => setForm((p) => ({ ...p, outputQty: e.target.value }))}
+                  placeholder="e.g. 1.5"
+                  className="flex-1 font-mono input"
                 />
-                <span className="text-sm text-parang-subtle whitespace-nowrap shrink-0 font-medium">
-                  {ingredientStats.primaryUnit || "—"}
-                </span>
+                <select
+                  value={form.outputUnit}
+                  onChange={(e) => setForm((p) => ({ ...p, outputUnit: e.target.value }))}
+                  className="font-mono input w-28 shrink-0"
+                >
+                  <option value="ml">ml</option>
+                  <option value="L">L (Liter)</option>
+                  <option value="gram">gram</option>
+                  <option value="kg">kg</option>
+                  <option value="pack">pack</option>
+                  <option value="pcs">pcs</option>
+                  <option value="botol">botol</option>
+                  <option value="porsi">porsi</option>
+                  <option value="cup">cup</option>
+                </select>
               </div>
             </Field>
 
@@ -423,29 +459,23 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
             </Field>
           </div>
 
-          {ingredientStats.mixedUnits && (
-            <p className="text-xs text-status-low bg-status-lowBg rounded-md px-3 py-2">
-              Note: Selected ingredients use different units — the output sum is shown in{" "}
-              {ingredientStats.primaryUnit}.
-            </p>
-          )}
 
           {error && (
-            <p className="text-sm text-status-low bg-status-lowBg rounded-md px-3 py-2">{error}</p>
+            <p className="px-3 py-2 text-sm rounded-md text-status-low bg-status-lowBg">{error}</p>
           )}
 
           <div className="flex justify-end gap-3 pt-3 border-t border-parang-divider">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-md border border-parang-outline text-parang-text text-sm font-medium hover:bg-gray-50"
+              className="px-4 py-2 text-sm font-medium border rounded-md border-parang-outline text-parang-text hover:bg-gray-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep disabled:opacity-50 transition-colors shadow-sm"
+              className="px-5 py-2 text-sm font-medium text-white transition-colors rounded-md shadow-sm bg-accent-primary hover:bg-accent-primaryDeep disabled:opacity-50"
             >
               {submitting ? "Saving..." : "Save Item"}
             </button>
@@ -474,7 +504,7 @@ function Field({
         {required && <span className="text-status-low"> *</span>}
       </span>
       {children}
-      {hint && <span className="block text-xs text-parang-subtle mt-1">{hint}</span>}
+      {hint && <span className="block mt-1 text-xs text-parang-subtle">{hint}</span>}
     </label>
   );
 }

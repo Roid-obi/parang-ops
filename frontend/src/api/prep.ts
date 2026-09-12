@@ -1,3 +1,4 @@
+import { API_URL } from "./config";
 import { PaginatedResponse } from "../types/ingredient";
 import { CategoryFilterState, NewCategoryForm, PrepCategory, PrepCategoryDetail } from "../types/category";
 import {
@@ -8,8 +9,8 @@ import {
   PrepItemFilterState,
 } from "../types/prepItem";
 
-const CATEGORY_URL = "/api/prep-categories";
-const ITEM_URL = "/api/prep-items";
+const CATEGORY_URL = `${API_URL}/api/prep-categories`;
+const ITEM_URL = `${API_URL}/api/prep-items`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -136,6 +137,8 @@ function itemPayload(form: NewPrepItemForm) {
         quantity: Number(i.quantity) || 1,
       })),
     status: form.status,
+    outputQty: form.outputQty,
+    outputUnit: form.outputUnit,
   };
 }
 

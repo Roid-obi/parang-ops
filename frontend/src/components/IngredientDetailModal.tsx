@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { X, Pencil, Trash2, SlidersHorizontal } from "lucide-react";
 import { RawIngredient, COST_GROUP_LABELS } from "../types/ingredient";
 import { USAGE_HISTORY_KIND_LABELS, UsageHistoryEntry } from "../types/rawIngredientStock";
+import { comparableLowStockThreshold } from "../utils/stockTier";
 import { fetchUsageHistory } from "../api/ingredients";
 import StatusBadge from "./StatusBadge";
 import AdjustStockModal from "./AdjustStockModal";
@@ -179,7 +180,7 @@ export default function IngredientDetailModal({
               mono
               hint={
                 ingredient.planningUnit && ingredient.lowStockThresholdUnit !== "BASE"
-                  ? "Planned by Purchase Unit — can't auto-flag low stock without a saved conversion."
+                  ? `Trigger level is ${ingredient.lowStockThreshold} ${ingredient.planningUnit} (equivalent to ${comparableLowStockThreshold(ingredient.lowStockThreshold, ingredient)} ${ingredient.satuan}).`
                   : undefined
               }
             />

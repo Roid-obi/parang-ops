@@ -1,8 +1,9 @@
+import { API_URL } from "./config";
 import { NewPackedStockForm, PackedStock } from "../types/packedStock";
 import { PaginatedResponse } from "../types/ingredient";
 import { UsageHistoryEntry } from "../types/rawIngredientStock";
 
-const BASE_URL = "/api/packed-stocks";
+const BASE_URL = `${API_URL}/api/packed-stocks`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

@@ -67,6 +67,7 @@ export interface NewPrepItemIngredientRow {
   sourceType: PrepIngredientSourceType;
   itemId: string; // repackedItemId or rawIngredientId
   quantity: string;
+  inputUnit?: string;
 }
 
 let rowCounter = 0;
@@ -91,6 +92,8 @@ export interface NewPrepItemForm {
   name: string;
   ingredients: NewPrepItemIngredientRow[];
   status: CategoryStatus;
+  outputQty: string;
+  outputUnit: string;
 }
 
 export const EMPTY_PREP_ITEM_FORM: NewPrepItemForm = {
@@ -98,6 +101,8 @@ export const EMPTY_PREP_ITEM_FORM: NewPrepItemForm = {
   name: "",
   ingredients: [emptyPrepIngredientRow("REPACKED")],
   status: "ACTIVE",
+  outputQty: "1",
+  outputUnit: "ml",
 };
 
 export interface PrepItemFilterState {
