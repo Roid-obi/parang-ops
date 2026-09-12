@@ -1,6 +1,7 @@
+import { API_URL } from "./config";
 import { UnlockedStaff } from "../types/auth";
 
-const BASE_URL = "/api/auth";
+const BASE_URL = `${API_URL}/api/auth`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

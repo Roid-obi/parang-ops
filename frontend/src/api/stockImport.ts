@@ -1,3 +1,4 @@
+import { API_URL } from "./config";
 /** One parsed row from the Stock List template, as sent to the import
  * endpoint. Numeric fields are `null` when the cell was blank and
  * `NaN` when it held something non-numeric — the server reports both
@@ -25,7 +26,7 @@ export interface ImportResult {
 }
 
 export async function importStockList(rows: ImportRow[]): Promise<ImportResult> {
-  const res = await fetch("/api/ingredients/import", {
+  const res = await fetch(`${API_URL}/api/ingredients/import`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     // NaN isn't valid JSON — sent as null so the server's own "must be

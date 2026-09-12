@@ -1,6 +1,7 @@
+import { API_URL } from "./config";
 import { NewPrepLogForm, PaginatedPrepLogs, PrepLog } from "../types/prepLog";
 
-const BASE_URL = "/api/prep-logs";
+const BASE_URL = `${API_URL}/api/prep-logs`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

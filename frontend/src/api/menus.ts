@@ -1,6 +1,7 @@
+import { API_URL } from "./config";
 import { Menu, NewMenuForm, PaginatedMenus } from "../types/menu";
 
-const BASE_URL = "/api/menus";
+const BASE_URL = `${API_URL}/api/menus`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

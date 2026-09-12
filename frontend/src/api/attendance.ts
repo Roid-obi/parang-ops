@@ -1,3 +1,4 @@
+import { API_URL } from "./config";
 import {
   AttendanceFilters,
   AttendanceLog,
@@ -5,7 +6,7 @@ import {
   TodayStatus,
 } from "../types/attendance";
 
-const BASE_URL = "/api/attendance";
+const BASE_URL = `${API_URL}/api/attendance`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

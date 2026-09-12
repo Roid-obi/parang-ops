@@ -1,3 +1,4 @@
+import { API_URL } from "./config";
 import { PaginatedResponse } from "../types/ingredient";
 import {
   NewSupplierForm,
@@ -7,7 +8,7 @@ import {
   SupplierFilterState,
 } from "../types/supplier";
 
-const BASE_URL = "/api/suppliers";
+const BASE_URL = `${API_URL}/api/suppliers`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {

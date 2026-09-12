@@ -1,3 +1,4 @@
+import { API_URL } from "./config";
 import { DashboardMonth, DashboardResponse } from "../types/dashboard";
 
 /**
@@ -11,7 +12,7 @@ export async function fetchDashboard(
   signal?: AbortSignal
 ): Promise<DashboardResponse> {
   const query = month ? `?month=${encodeURIComponent(month)}` : "";
-  const res = await fetch(`/api/dashboard${query}`, { signal });
+  const res = await fetch(`${API_URL}/api/dashboard${query}`, { signal });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.message ?? `Request failed with status ${res.status}`);

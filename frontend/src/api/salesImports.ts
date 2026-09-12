@@ -1,3 +1,4 @@
+import { API_URL } from "./config";
 import * as XLSX from "xlsx";
 import {
   ParsedSalesImport,
@@ -6,7 +7,7 @@ import {
   SalesImportSummary,
 } from "../types/salesImport";
 
-const BASE_URL = "/api/sales-imports";
+const BASE_URL = `${API_URL}/api/sales-imports`;
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -176,7 +177,7 @@ export async function mapSkuToProduct(
   sku: string,
   menuId: string
 ): Promise<{ message: string }> {
-  const res = await fetch("/api/sales-imports/map-sku", {
+  const res = await fetch(`${API_URL}/api/sales-imports/map-sku`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ sku, menuId }),
