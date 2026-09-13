@@ -6,12 +6,13 @@ export async function createAdjustment(req: Request, res: Response) {
   try {
     const { category, itemType, itemId, quantity, reason, recordedBy } = req.body;
 
-    if (!category || !itemType || !itemId || !quantity || !recordedBy) {
+    if (!category || !itemType || !itemId || quantity === undefined || quantity === null || quantity === "" || !recordedBy) {
       return res.status(400).json({ error: "Missing required fields" });
     }
 
-    if (quantity <= 0) {
-      return res.status(400).json({ error: "Quantity must be positive" });
+    const numericQuantity = Number(quantity);
+    if (!Number.isFinite(numericQuantity) || numericQuantity <= 0) {
+      return res.status(400).json({ error: "Quantity must be a positive number" });
     }
 
     if (!Object.values(AdjustmentCategory).includes(category)) {
@@ -26,7 +27,7 @@ export async function createAdjustment(req: Request, res: Response) {
       category: category as AdjustmentCategory,
       itemType: itemType as InventoryItemType,
       itemId,
-      quantity: Number(quantity),
+      quantity: numericQuantity,
       reason,
       recordedBy,
     });

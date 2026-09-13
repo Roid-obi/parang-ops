@@ -38,10 +38,18 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
 
   const selectedItem = activePool.find(i => i.id === itemId);
 
-  const unitLabel = itemType === "RAW" ? selectedItem?.satuan 
-    : itemType === "PACKED" ? selectedItem?.weightUnit 
-    : itemType === "PREPARED" ? selectedItem?.satuan 
+  const unitLabel = itemType === "RAW" ? selectedItem?.satuan
+    : itemType === "PACKED" ? selectedItem?.weightUnit
+    : itemType === "PREPARED" ? selectedItem?.satuan
     : "";
+
+  // PACKED stores `stok` as a pack count, but this form takes the
+  // quantity in the pack's own weight unit (see unitLabel above) — so
+  // the comparable "available" figure has to be converted the same
+  // way the backend converts it back (quantity / weightPerPack).
+  const availableQuantity = !selectedItem ? undefined
+    : itemType === "PACKED" ? selectedItem.stok * selectedItem.weightPerPack
+    : selectedItem.stok;
 
   const title = category === "USAGE" ? "Record Usage" : "Record Waste";
 
@@ -49,6 +57,9 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
     e.preventDefault();
     if (!itemId) return window.alert("Please select an item");
     if (Number(quantity) <= 0) return window.alert("Quantity must be greater than 0");
+    if (availableQuantity !== undefined && Number(quantity) > availableQuantity) {
+      return window.alert(`Quantity exceeds available stock (${availableQuantity} ${unitLabel})`);
+    }
 
     setSaving(true);
     try {
@@ -118,6 +129,7 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
                 type="number"
                 step="any"
                 min="0.01"
+                max={availableQuantity}
                 required
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
@@ -130,6 +142,11 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
                 </span>
               </div>
             </div>
+            {selectedItem && (
+              <p className="mt-1 text-xs text-parang-subtle">
+                Available: {availableQuantity} {unitLabel}
+              </p>
+            )}
           </label>
 
           <label className="block">

@@ -1,5 +1,5 @@
 import { PrismaClient, InventoryItemType, AdjustmentCategory } from "@prisma/client";
-import { derivePrepStockHealth } from "../utils/stockStatus";
+import { derivePrepStockHealth, deriveStockStatus, comparableLowStockThreshold } from "../utils/stockStatus";
 
 const prisma = new PrismaClient();
 
@@ -21,16 +21,25 @@ export async function createAdjustment(params: CreateAdjustmentParams) {
         where: { id: params.itemId },
       });
       if (!raw) throw new Error("Raw ingredient not found");
-      
+
+      if (params.quantity > raw.stok) {
+        throw new Error(`Insufficient stock: only ${raw.stok} ${raw.satuan} available`);
+      }
+
       const unitCost = raw.stok > 0 ? (raw.hargaBeli ?? 0) / raw.stok : 0;
       costDelta = Math.round(unitCost * params.quantity);
-      
+
       const newStok = Math.max(0, raw.stok - params.quantity);
       const newHargaBeli = Math.max(0, (raw.hargaBeli ?? 0) - costDelta);
+      const newStatus = deriveStockStatus(
+        newStok,
+        raw.tanggalExpired,
+        comparableLowStockThreshold(raw.lowStockThreshold, raw)
+      );
 
       await tx.rawIngredient.update({
         where: { id: raw.id },
-        data: { stok: newStok, hargaBeli: newHargaBeli },
+        data: { stok: newStok, hargaBeli: newHargaBeli, status: newStatus },
       });
 
       await tx.rawIngredientStockEvent.create({
@@ -48,10 +57,19 @@ export async function createAdjustment(params: CreateAdjustmentParams) {
         where: { id: params.itemId },
       });
       if (!packed) throw new Error("Packed stock not found");
-      
+
+      if (!packed.weightPerPack || packed.weightPerPack <= 0) {
+        throw new Error("Packed stock has an invalid weight per pack");
+      }
+
       const packsConsumed = params.quantity / packed.weightPerPack;
+      if (packsConsumed > packed.stok) {
+        const availableQuantity = packed.stok * packed.weightPerPack;
+        throw new Error(`Insufficient stock: only ${availableQuantity} ${packed.weightUnit} available`);
+      }
+
       costDelta = Math.round((packed.costPerPack ?? 0) * packsConsumed);
-      
+
       const newStok = Math.max(0, packed.stok - packsConsumed);
       await tx.packedStock.update({
         where: { id: packed.id },
@@ -62,7 +80,11 @@ export async function createAdjustment(params: CreateAdjustmentParams) {
         where: { id: params.itemId },
       });
       if (!prep) throw new Error("Prepared ingredient not found");
-      
+
+      if (params.quantity > prep.stok) {
+        throw new Error(`Insufficient stock: only ${prep.stok} ${prep.satuan} available`);
+      }
+
       const unitCost = prep.stok > 0 ? prep.totalCostBasis / prep.stok : 0;
       costDelta = Math.round(unitCost * params.quantity);
       
@@ -107,14 +129,19 @@ export async function deleteAdjustment(id: string) {
     if (adj.itemType === "RAW" && adj.rawIngredientId) {
       const raw = await tx.rawIngredient.findUnique({ where: { id: adj.rawIngredientId } });
       if (raw) {
+        const newStok = raw.stok + adj.quantity;
+        const newHargaBeli = (raw.hargaBeli ?? 0) + adj.cost;
+        const newStatus = deriveStockStatus(
+          newStok,
+          raw.tanggalExpired,
+          comparableLowStockThreshold(raw.lowStockThreshold, raw)
+        );
+
         await tx.rawIngredient.update({
           where: { id: raw.id },
-          data: {
-            stok: raw.stok + adj.quantity,
-            hargaBeli: (raw.hargaBeli ?? 0) + adj.cost,
-          },
+          data: { stok: newStok, hargaBeli: newHargaBeli, status: newStatus },
         });
-        
+
         await tx.rawIngredientStockEvent.create({
           data: {
             rawIngredientId: raw.id,
@@ -128,7 +155,7 @@ export async function deleteAdjustment(id: string) {
       }
     } else if (adj.itemType === "PACKED" && adj.packedStockId) {
       const packed = await tx.packedStock.findUnique({ where: { id: adj.packedStockId } });
-      if (packed) {
+      if (packed && packed.weightPerPack > 0) {
         const packsRestored = adj.quantity / packed.weightPerPack;
         await tx.packedStock.update({
           where: { id: packed.id },
