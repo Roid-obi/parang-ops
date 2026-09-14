@@ -63,6 +63,38 @@ export async function getIngredientTaxonomy(_req: Request, res: Response) {
 }
 
 /**
+ * GET /api/ingredients/unit-usage?field=satuan|planningUnit&value=X
+ * Powers the "delete custom unit" control on Add New Stock's Base/
+ * Purchase Unit dropdowns (see UnitSelect in NewIngredientModal.tsx).
+ * Those units are just plain strings on RawIngredient — no separate
+ * Unit table — so "is this unit still in use" means "does any
+ * ingredient still have this value in this field," counted the same
+ * way deleteInventoryCategory/deletePrepCategory guard their deletes
+ * (categoryController.ts) before letting the frontend remove it from
+ * the per-device custom-units list.
+ */
+export async function getUnitUsage(req: Request, res: Response) {
+  try {
+    const { field, value } = req.query;
+
+    if (field !== "satuan" && field !== "planningUnit") {
+      return res.status(400).json({ message: "field must be 'satuan' or 'planningUnit'" });
+    }
+    if (typeof value !== "string" || !value.trim()) {
+      return res.status(400).json({ message: "value is required" });
+    }
+
+    const where = field === "satuan" ? { satuan: value } : { planningUnit: value };
+    const count = await prisma.rawIngredient.count({ where });
+
+    res.json({ count });
+  } catch (error) {
+    console.error("getUnitUsage error:", error);
+    res.status(500).json({ message: "Failed to check unit usage" });
+  }
+}
+
+/**
  * GET /api/ingredients/stock-status
  * Powers the "Stock Status Overview" modal shared by the Stock List
  * and Stock Purchase pages: every ingredient split into two buckets —
