@@ -11,6 +11,7 @@ import {
   getIngredientTaxonomy,
   getStockStatusOverview,
   resetStockData,
+  getUnitUsage,
 } from "../controllers/ingredientController";
 import { importStockList } from "../controllers/stockImportController";
 
@@ -20,6 +21,7 @@ const router = Router();
 // them as an :id param instead (same caveat as prep-logs/categories).
 router.get("/taxonomy", getIngredientTaxonomy);
 router.get("/stock-status", getStockStatusOverview);
+router.get("/unit-usage", getUnitUsage);
 router.post("/reset", resetStockData);
 router.post("/import", importStockList);
 

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { X, ChevronDown, Trash2 } from "lucide-react";
 import { NewIngredientForm, RawIngredient } from "../types/ingredient";
 import { InventoryCategory } from "../types/category";
-import { createIngredient, updateIngredient } from "../api/ingredients";
+import { createIngredient, updateIngredient, fetchUnitUsageCount } from "../api/ingredients";
 import { fetchAllInventoryCategories } from "../api/categories";
 import Combobox from "./Combobox";
 import CurrencyInput from "./CurrencyInput";
@@ -77,10 +77,6 @@ const CUSTOM_UNIT_KEYS = {
   base: "parang.customBaseUnits",
   purchase: "parang.customPurchaseUnits",
 } as const;
-
-/** Sentinel <option> value — never a real unit, so it can't collide
- * with anything the user adds. */
-const ADD_UNIT_OPTION = "__add_new_unit__";
 
 function loadCustomUnits(storageKey: string): string[] {
   try {
@@ -304,6 +300,7 @@ export default function NewIngredientModal({
                   onChange={updateBaseUnit}
                   builtInUnits={BASE_UNITS}
                   storageKey={CUSTOM_UNIT_KEYS.base}
+                  usageField="satuan"
                   disabled={isEditMode}
                 />
               </div>
@@ -328,6 +325,8 @@ export default function NewIngredientModal({
                   onChange={(unit) => updateField("planningUnit", unit)}
                   builtInUnits={PURCHASE_UNITS}
                   storageKey={CUSTOM_UNIT_KEYS.purchase}
+                  usageField="planningUnit"
+                  align="right"
                 />
               </div>
             </Field>
@@ -440,91 +439,209 @@ export default function NewIngredientModal({
 
 /**
  * Unit dropdown that the user can extend — picking "+ Add new unit…"
- * swaps the select for a small text box in place (same slot, same row
- * height); Enter or blur commits it, Escape cancels. A committed unit
- * is selected immediately and remembered for future items via
- * localStorage, so "sachet", "jerrycan", "botol" etc. only ever have
- * to be typed once. Any unit already saved on the ingredient is always
- * listed too, even if it came from an import and was never added here.
+ * swaps the list for a small text box in place; Enter or blur commits
+ * it, Escape cancels. A committed unit is selected immediately and
+ * remembered for future items via localStorage, so "sachet",
+ * "jerrycan", "botol" etc. only ever have to be typed once. Any unit
+ * already saved on the ingredient is always listed too, even if it
+ * came from an import and was never added here.
+ *
+ * Not a native <select> (can't put a delete button inside an
+ * <option>) — a custom listbox instead, so every unit the user added
+ * themselves (never a built-in) gets its own trash icon. Deleting
+ * checks `usageField` (satuan/planningUnit) against every ingredient
+ * server-side first — mirrors deleteInventoryCategory/deletePrepCategory's
+ * "block with a live count" pattern — since these are plain strings on
+ * RawIngredient, not rows with a real FK to cascade-protect them.
  */
 function UnitSelect({
   value,
   onChange,
   builtInUnits,
   storageKey,
+  usageField,
   disabled,
+  align = "left",
 }: {
   value: string;
   onChange: (unit: string) => void;
   builtInUnits: string[];
   storageKey: string;
+  usageField: "satuan" | "planningUnit";
   disabled?: boolean;
+  /** The panel (w-44) is wider than its trigger (w-28) — left-anchored
+   * it grows past the trigger's right edge, which is harmless for a
+   * field with room to spare but runs the modal itself off its own
+   * right edge for a field flush against it (Purchase Unit, the right
+   * column of a 2-up grid). Anchor those right instead, so the panel
+   * grows back over the trigger/number-input pair rather than off the
+   * modal. */
+  align?: "left" | "right";
 }) {
   const [customUnits, setCustomUnits] = useState<string[]>(() => loadCustomUnits(storageKey));
+  const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
+  const [deletingUnit, setDeletingUnit] = useState<string | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const options = [...builtInUnits, ...customUnits];
   if (value && !options.includes(value)) options.unshift(value);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setAdding(false);
+        setDraft("");
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  function selectUnit(unit: string) {
+    onChange(unit);
+    setOpen(false);
+  }
 
   function commit() {
     const unit = draft.trim();
     setAdding(false);
     setDraft("");
     if (!unit) return;
-    if (!options.includes(unit)) {
-      const next = [...customUnits, unit];
-      setCustomUnits(next);
-      saveCustomUnits(storageKey, next);
+    // Case-insensitive check so typing "Pack" when "pack" already
+    // exists selects the existing one instead of cluttering the list
+    // with a near-duplicate.
+    const existing = options.find((o) => o.toLowerCase() === unit.toLowerCase());
+    if (existing) {
+      selectUnit(existing);
+      return;
     }
-    onChange(unit);
+    const next = [...customUnits, unit];
+    setCustomUnits(next);
+    saveCustomUnits(storageKey, next);
+    selectUnit(unit);
   }
 
-  if (adding) {
-    return (
-      <input
-        type="text"
-        autoFocus
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            commit();
-          } else if (e.key === "Escape") {
-            setAdding(false);
-            setDraft("");
-          }
-        }}
-        placeholder="New unit"
-        title="Type a unit and press Enter — it'll be remembered for next time."
-        className="input w-28"
-      />
-    );
+  async function handleDelete(e: React.MouseEvent, unit: string) {
+    e.stopPropagation();
+    if (deletingUnit) return;
+    if (!window.confirm(`Delete unit "${unit}" from this list?`)) return;
+
+    setDeletingUnit(unit);
+    try {
+      const count = await fetchUnitUsageCount(usageField, unit);
+      if (count > 0) {
+        window.alert(
+          `Can't delete "${unit}" — ${count} stock item${count === 1 ? "" : "s"} still use it. ` +
+            `Change those items' unit first, then delete it here.`
+        );
+        return;
+      }
+      const next = customUnits.filter((u) => u !== unit);
+      setCustomUnits(next);
+      saveCustomUnits(storageKey, next);
+      // The unit being deleted was only ever this dropdown's current
+      // selection, not something else's — safe to clear.
+      if (value === unit) onChange("");
+    } catch {
+      window.alert(`Couldn't check whether "${unit}" is still in use — try again.`);
+    } finally {
+      setDeletingUnit(null);
+    }
   }
 
   return (
-    <select
-      value={value}
-      onChange={(e) => {
-        if (e.target.value === ADD_UNIT_OPTION) {
-          setAdding(true);
-          return;
-        }
-        onChange(e.target.value);
-      }}
-      disabled={disabled}
-      className={`input w-28 ${disabled ? "bg-gray-50 text-parang-subtle cursor-not-allowed" : ""}`}
-    >
-      <option value="">Select...</option>
-      {options.map((unit) => (
-        <option key={unit} value={unit}>
-          {unit}
-        </option>
-      ))}
-      <option value={ADD_UNIT_OPTION}>+ Add new unit…</option>
-    </select>
+    <div className="relative w-28" ref={containerRef}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          if (disabled) return;
+          setAdding(false);
+          setOpen((o) => !o);
+        }}
+        className={`input w-28 flex items-center justify-between gap-1 ${
+          disabled ? "bg-gray-50 text-parang-subtle cursor-not-allowed" : "cursor-pointer"
+        }`}
+      >
+        <span className={`truncate ${value ? "" : "text-parang-subtle"}`}>{value || "Select..."}</span>
+        {!disabled && <ChevronDown className="w-3.5 h-3.5 text-parang-subtle shrink-0" />}
+      </button>
+
+      {open && !disabled && (
+        <div
+          className={`absolute z-20 mt-1 w-44 max-h-60 overflow-y-auto bg-white border border-parang-outline/40 rounded-md shadow-lg ${
+            align === "right" ? "right-0" : "left-0"
+          }`}
+        >
+          {adding ? (
+            <input
+              type="text"
+              autoFocus
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commit}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commit();
+                } else if (e.key === "Escape") {
+                  setAdding(false);
+                  setDraft("");
+                }
+              }}
+              placeholder="New unit"
+              title="Type a unit and press Enter — it'll be remembered for next time."
+              className="input w-full border-0 rounded-none focus:ring-0"
+            />
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => selectUnit("")}
+                className="w-full text-left px-3 py-2 text-sm text-parang-subtle hover:bg-gray-50 border-b border-parang-outline/20"
+              >
+                Select...
+              </button>
+              {options.map((unit) => {
+                const isCustom = customUnits.includes(unit);
+                return (
+                  <div key={unit} className="flex items-center hover:bg-gray-50">
+                    <button
+                      type="button"
+                      onClick={() => selectUnit(unit)}
+                      className="flex-1 text-left px-3 py-2 text-sm text-parang-text truncate"
+                    >
+                      {unit}
+                    </button>
+                    {isCustom && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleDelete(e, unit)}
+                        disabled={deletingUnit === unit}
+                        title={`Delete "${unit}"`}
+                        className="mr-2 p-1 text-parang-subtle hover:text-status-low disabled:opacity-50 shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setAdding(true)}
+                className="w-full text-left px-3 py-2 text-sm text-accent-primary hover:bg-gray-50 border-t border-parang-outline/30"
+              >
+                + Add new unit…
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

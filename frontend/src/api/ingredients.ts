@@ -243,6 +243,22 @@ export async function fetchIngredientTaxonomy(): Promise<IngredientTaxonomy> {
   return handleResponse(res);
 }
 
+/** How many RawIngredient rows still have `value` in `field` — powers
+ * the delete button on Add New Stock's custom Base/Purchase Unit
+ * options (see UnitSelect in NewIngredientModal.tsx): a unit can only
+ * be removed from the per-device suggestion list once nothing on
+ * Stock List still uses it. */
+export async function fetchUnitUsageCount(
+  field: "satuan" | "planningUnit",
+  value: string
+): Promise<number> {
+  const res = await fetch(
+    `${BASE_URL}/unit-usage?field=${field}&value=${encodeURIComponent(value)}`
+  );
+  const data = await handleResponse<{ count: number }>(res);
+  return data.count;
+}
+
 /** Powers the "Stock Status Overview" modal (Available vs Critical
  * Depletion), shared by Stock List and Stock Purchase. */
 export async function fetchStockStatusOverview(): Promise<{
