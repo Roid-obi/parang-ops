@@ -19,6 +19,7 @@ import supplierRoutes from "./routes/supplierRoutes";
 import inventoryAdjustmentsRoutes from "./routes/inventoryAdjustments";
 import repackedItemRoutes from "./routes/repackedItemRoutes";
 import { prepCategoryRoutes, prepItemRoutes } from "./routes/prepRoutes";
+import ingredientMovementRoutes from "./routes/ingredientMovementRoutes";
 
 const app = express();
 
@@ -50,6 +51,7 @@ app.use("/api/suppliers", supplierRoutes);
 app.use("/api/repacked-items", repackedItemRoutes);
 app.use("/api/prep-categories", prepCategoryRoutes);
 app.use("/api/prep-items", prepItemRoutes);
+app.use("/api/reports/ingredient-movement", ingredientMovementRoutes);
 
 // Fallback 404
 app.use((_req, res) => {
