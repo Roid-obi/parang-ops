@@ -13,6 +13,7 @@ import CleanUpLogPage from "./pages/CleanUpLog";
 import DashboardPage from "./pages/Dashboard";
 import UsageLogPage from "./pages/UsageLog";
 import WasteLogPage from "./pages/WasteLog";
+import IngredientMovementReportPage from "./pages/IngredientMovementReport";
 import PinGate from "./components/PinGate";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { DatabaseTab } from "./types/navigation";
@@ -60,6 +61,8 @@ function AppContent() {
             return <UsageLogPage onNavigateTab={setActiveTab} />;
           case "waste-log":
             return <WasteLogPage onNavigateTab={setActiveTab} />;
+          case "ingredient-report":
+            return <IngredientMovementReportPage onNavigateTab={setActiveTab} />;
           case "dashboard":
           default:
             return <DashboardPage onNavigateTab={setActiveTab} />;

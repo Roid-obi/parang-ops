@@ -20,6 +20,7 @@ import {
   Snowflake,
   Trash2,
   Coffee,
+  FileBarChart2,
 } from "lucide-react";
 import { DatabaseTab } from "../types/navigation";
 import { useAuth } from "../context/AuthContext";
@@ -56,6 +57,7 @@ interface Leaf {
 const NAVIGATION_LEAVES: Leaf[] = [
   { key: "dashboard", icon: <LayoutGrid className="w-4 h-4" />, label: "Dashboard" },
   { key: "sales-log", icon: <FileText className="w-4 h-4" />, label: "Sales Log" },
+  { key: "ingredient-report", icon: <FileBarChart2 className="w-4 h-4" />, label: "Ingredient Report" },
 ];
 
 const MASTER_DATA_LEAVES: Leaf[] = [
@@ -312,14 +314,15 @@ function NavItem({
         e.preventDefault();
         onClick?.();
       }}
-      className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors whitespace-nowrap ${
+      title={label}
+      className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors min-w-0 ${
         active
           ? "bg-accent-primary/10 text-accent-primary font-semibold"
           : "hover:bg-gray-50 text-parang-neutral"
       }`}
     >
       {icon}
-      {label}
+      <span className="truncate">{label}</span>
     </a>
   );
 }
