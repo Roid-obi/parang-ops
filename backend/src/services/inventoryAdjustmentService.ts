@@ -1,7 +1,6 @@
-import { PrismaClient, InventoryItemType, AdjustmentCategory } from "@prisma/client";
+import { InventoryItemType, AdjustmentCategory } from "@prisma/client";
 import { derivePrepStockHealth, deriveStockStatus, comparableLowStockThreshold } from "../utils/stockStatus";
-
-const prisma = new PrismaClient();
+import prisma from "../prismaClient";
 
 export interface CreateAdjustmentParams {
   category: AdjustmentCategory;
