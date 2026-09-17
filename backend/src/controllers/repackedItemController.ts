@@ -2,10 +2,13 @@ import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
 import { repackedItemCosts } from "../utils/costing";
+import { logActivity, diffFields } from "../utils/activityLog";
 
 /** Same convention as every other Master Data menu's Reset — see
  * ResetConfirmModal on the frontend. */
 const RESET_CONFIRMATION_PHRASE = "confirm reset repacked items";
+
+const REPACKED_ITEM_LOG_FIELDS = ["name", "sourceIngredientId", "packSize", "status"] as const;
 
 /** A Repacked Item never stores Inventory Type/Category/Base Unit of
  * its own — they're always read live off the source Stock List item,
@@ -271,6 +274,16 @@ export async function createRepackedItem(req: Request, res: Response) {
       data: result.data!,
       include: { sourceIngredient: SOURCE_SELECT, _count: { select: { packedStocks: true } } },
     });
+
+    await logActivity(prisma, {
+      entityType: "RepackedItem",
+      entityId: created.id,
+      entityName: created.name,
+      action: "CREATE",
+      changes: diffFields({}, created, REPACKED_ITEM_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(201).json(toListShape(created));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -308,6 +321,16 @@ export async function updateRepackedItem(req: Request, res: Response) {
       data: result.data!,
       include: { sourceIngredient: SOURCE_SELECT, _count: { select: { packedStocks: true } } },
     });
+
+    await logActivity(prisma, {
+      entityType: "RepackedItem",
+      entityId: updated.id,
+      entityName: updated.name,
+      action: "UPDATE",
+      changes: diffFields(existing, updated, REPACKED_ITEM_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.json(toListShape(updated));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -342,6 +365,16 @@ export async function deleteRepackedItem(req: Request, res: Response) {
     }
 
     await prisma.repackedItem.delete({ where: { id: req.params.id } });
+
+    await logActivity(prisma, {
+      entityType: "RepackedItem",
+      entityId: existing.id,
+      entityName: existing.name,
+      action: "DELETE",
+      changes: diffFields(existing, {}, REPACKED_ITEM_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(204).send();
   } catch (error) {
     console.error("deleteRepackedItem error:", error);
@@ -371,6 +404,15 @@ export async function resetRepackedItems(req: Request, res: Response) {
     const kept = await prisma.repackedItem.count({ where: { packedStocks: { some: {} } } });
     const { count: deleted } = await prisma.repackedItem.deleteMany({
       where: { packedStocks: { none: {} } },
+    });
+
+    await logActivity(prisma, {
+      entityType: "RepackedItem",
+      entityId: "bulk-reset",
+      entityName: "Repacked Items (bulk reset)",
+      action: "DELETE",
+      changes: [{ field: "deleted", from: null, to: deleted }],
+      actorName: req.actorName,
     });
 
     res.json({

@@ -30,6 +30,7 @@ export async function createAdjustment(req: Request, res: Response) {
       quantity: numericQuantity,
       reason,
       recordedBy,
+      actorName: req.actorName,
     });
 
     res.status(201).json(adjustment);
@@ -45,7 +46,7 @@ export async function createAdjustment(req: Request, res: Response) {
 export async function deleteAdjustment(req: Request, res: Response) {
   try {
     const { id } = req.params;
-    await adjustmentService.deleteAdjustment(id);
+    await adjustmentService.deleteAdjustment(id, req.actorName);
     res.json({ success: true });
   } catch (err) {
     console.error("Error deleting inventory adjustment:", err);

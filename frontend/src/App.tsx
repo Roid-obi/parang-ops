@@ -10,6 +10,7 @@ import SuppliersPage from "./pages/Suppliers";
 import PreparationLogPage from "./pages/PreparationLog";
 import TeamAttendancePage from "./pages/TeamAttendance";
 import CleanUpLogPage from "./pages/CleanUpLog";
+import ActivityLogPage from "./pages/ActivityLog";
 import DashboardPage from "./pages/Dashboard";
 import UsageLogPage from "./pages/UsageLog";
 import WasteLogPage from "./pages/WasteLog";
@@ -55,6 +56,8 @@ function AppContent() {
             return <TeamAttendancePage initialTab="history" onNavigateTab={setActiveTab} />;
           case "clean-up-log":
             return <CleanUpLogPage onNavigateTab={setActiveTab} />;
+          case "activity-log":
+            return <ActivityLogPage onNavigateTab={setActiveTab} />;
           case "sales-log":
             return <SalesLogPage onNavigateTab={setActiveTab} />;
           case "usage-log":

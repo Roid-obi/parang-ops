@@ -1,8 +1,12 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
+import { logActivity, diffFields } from "../utils/activityLog";
 
 const VALID_STATUSES = ["ACTIVE", "INACTIVE"];
+
+const INVENTORY_CATEGORY_LOG_FIELDS = ["inventoryType", "name", "description", "status"] as const;
+const PRODUCT_CATEGORY_LOG_FIELDS = ["name", "description", "status"] as const;
 
 const CATEGORY_LIST_RESET_PHRASE = "confirm reset category list";
 
@@ -68,6 +72,18 @@ export async function resetCategoryListData(req: Request, res: Response) {
     if (detachedProducts > 0) {
       notes.push(`${detachedProducts} product${detachedProducts === 1 ? "" : "s"} lost its Product Category tag (the product itself was kept)`);
     }
+
+    await logActivity(prisma, {
+      entityType: "CategoryList",
+      entityId: "bulk-reset",
+      entityName: "Category List (bulk reset)",
+      action: "DELETE",
+      changes: [
+        { field: "inventoryCategoriesDeleted", from: null, to: deletedInventoryCategories },
+        { field: "productCategoriesDeleted", from: null, to: deletedProductCategories },
+      ],
+      actorName: req.actorName,
+    });
 
     res.json({
       message:
@@ -258,6 +274,15 @@ export async function createInventoryCategory(req: Request, res: Response) {
       include: { _count: { select: { items: true } } },
     });
 
+    await logActivity(prisma, {
+      entityType: "InventoryCategory",
+      entityId: category.id,
+      entityName: category.name,
+      action: "CREATE",
+      changes: diffFields({}, category, INVENTORY_CATEGORY_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(201).json(serializeInventoryCategory(category));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -281,6 +306,11 @@ export async function createInventoryCategory(req: Request, res: Response) {
  */
 export async function updateInventoryCategory(req: Request, res: Response) {
   try {
+    const existing = await prisma.inventoryCategory.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      return res.status(404).json({ message: "Inventory category not found" });
+    }
+
     const { inventoryType, name, description, status } = req.body;
 
     if (!inventoryType || !String(inventoryType).trim()) {
@@ -302,6 +332,15 @@ export async function updateInventoryCategory(req: Request, res: Response) {
         status: status ?? "ACTIVE",
       },
       include: { _count: { select: { items: true } } },
+    });
+
+    await logActivity(prisma, {
+      entityType: "InventoryCategory",
+      entityId: category.id,
+      entityName: category.name,
+      action: "UPDATE",
+      changes: diffFields(existing, category, INVENTORY_CATEGORY_LOG_FIELDS),
+      actorName: req.actorName,
     });
 
     res.json(serializeInventoryCategory(category));
@@ -342,7 +381,17 @@ export async function deleteInventoryCategory(req: Request, res: Response) {
       });
     }
 
-    await prisma.inventoryCategory.delete({ where: { id: req.params.id } });
+    const deleted = await prisma.inventoryCategory.delete({ where: { id: req.params.id } });
+
+    await logActivity(prisma, {
+      entityType: "InventoryCategory",
+      entityId: deleted.id,
+      entityName: deleted.name,
+      action: "DELETE",
+      changes: diffFields(deleted, {}, INVENTORY_CATEGORY_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(204).send();
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
@@ -492,6 +541,15 @@ export async function createProductCategory(req: Request, res: Response) {
       include: { _count: { select: { menus: true } } },
     });
 
+    await logActivity(prisma, {
+      entityType: "ProductCategory",
+      entityId: category.id,
+      entityName: category.name,
+      action: "CREATE",
+      changes: diffFields({}, category, PRODUCT_CATEGORY_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(201).json(serializeProductCategory(category));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -509,6 +567,11 @@ export async function createProductCategory(req: Request, res: Response) {
  */
 export async function updateProductCategory(req: Request, res: Response) {
   try {
+    const existing = await prisma.productCategory.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      return res.status(404).json({ message: "Product category not found" });
+    }
+
     const { name, description, status } = req.body;
 
     if (!name || !String(name).trim()) {
@@ -526,6 +589,15 @@ export async function updateProductCategory(req: Request, res: Response) {
         status: status ?? "ACTIVE",
       },
       include: { _count: { select: { menus: true } } },
+    });
+
+    await logActivity(prisma, {
+      entityType: "ProductCategory",
+      entityId: category.id,
+      entityName: category.name,
+      action: "UPDATE",
+      changes: diffFields(existing, category, PRODUCT_CATEGORY_LOG_FIELDS),
+      actorName: req.actorName,
     });
 
     res.json(serializeProductCategory(category));
@@ -560,7 +632,17 @@ export async function deleteProductCategory(req: Request, res: Response) {
       });
     }
 
-    await prisma.productCategory.delete({ where: { id: req.params.id } });
+    const deleted = await prisma.productCategory.delete({ where: { id: req.params.id } });
+
+    await logActivity(prisma, {
+      entityType: "ProductCategory",
+      entityId: deleted.id,
+      entityName: deleted.name,
+      action: "DELETE",
+      changes: diffFields(deleted, {}, PRODUCT_CATEGORY_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(204).send();
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {

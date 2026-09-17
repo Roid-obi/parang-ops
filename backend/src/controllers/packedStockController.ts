@@ -3,6 +3,16 @@ import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
 import { deriveStockStatus, comparableLowStockThreshold } from "../utils/stockStatus";
 import { buildPackedStockCode } from "../utils/packedStockCode";
+import { logActivity, diffFields } from "../utils/activityLog";
+
+const PACKED_STOCK_LOG_FIELDS = [
+  "packName",
+  "weightPerPack",
+  "weightUnit",
+  "stok",
+  "costPerPack",
+  "packedBy",
+] as const;
 
 /** What Repacked Stock's cards and detail modal read off the source
  * item. `inventoryCategory` is the same relation Stock List's
@@ -187,6 +197,15 @@ export async function createPackedStock(req: Request, res: Response) {
       }),
     ]);
 
+    await logActivity(prisma, {
+      entityType: "PackedStock",
+      entityId: packed.id,
+      entityName: `${packed.packName} (${packed.stockCode})`,
+      action: "CREATE",
+      changes: diffFields({}, packed, PACKED_STOCK_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(201).json(packed);
   } catch (error) {
     console.error("createPackedStock error:", error);
@@ -288,6 +307,15 @@ export async function updatePackedStock(req: Request, res: Response) {
       data: { packName: packName ?? existing.packName },
     });
 
+    await logActivity(prisma, {
+      entityType: "PackedStock",
+      entityId: updated.id,
+      entityName: `${updated.packName} (${updated.stockCode})`,
+      action: "UPDATE",
+      changes: diffFields(existing, updated, PACKED_STOCK_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.json(updated);
   } catch (error) {
     console.error("updatePackedStock error:", error);
@@ -334,6 +362,15 @@ export async function deletePackedStock(req: Request, res: Response) {
         });
       }
       await tx.packedStock.delete({ where: { id: existing.id } });
+
+      await logActivity(tx, {
+        entityType: "PackedStock",
+        entityId: existing.id,
+        entityName: `${existing.packName} (${existing.stockCode})`,
+        action: "DELETE",
+        changes: diffFields(existing, {}, PACKED_STOCK_LOG_FIELDS),
+        actorName: req.actorName,
+      });
     });
 
     res.status(204).send();

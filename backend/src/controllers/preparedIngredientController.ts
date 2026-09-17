@@ -4,6 +4,17 @@ import prisma from "../prismaClient";
 import { derivePrepStockHealth } from "../utils/stockStatus";
 import { preparedUnitCostOf } from "../utils/recipeCost";
 import { prepItemCosts } from "../utils/costing";
+import { logActivity, diffFields } from "../utils/activityLog";
+
+const PREPARED_INGREDIENT_LOG_FIELDS = [
+  "name",
+  "satuan",
+  "yieldRatio",
+  "costGroup",
+  "lowStockThreshold",
+  "tanggalExpired",
+  "imageUrl",
+] as const;
 
 /** Included wherever a prep stock pool is returned, so the Preparation
  * Log cards can show the recipe's category and ingredient overview
@@ -291,6 +302,15 @@ export async function createPreparedIngredient(req: Request, res: Response) {
       },
     });
 
+    await logActivity(prisma, {
+      entityType: "PreparedIngredient",
+      entityId: prepared.id,
+      entityName: prepared.name,
+      action: "CREATE",
+      changes: diffFields({}, prepared, PREPARED_INGREDIENT_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(201).json(serializePrepared(prepared));
   } catch (error) {
     console.error("createPreparedIngredient error:", error);
@@ -345,6 +365,15 @@ export async function updatePreparedIngredient(req: Request, res: Response) {
       },
     });
 
+    await logActivity(prisma, {
+      entityType: "PreparedIngredient",
+      entityId: prepared.id,
+      entityName: prepared.name,
+      action: "UPDATE",
+      changes: diffFields(existing, prepared, PREPARED_INGREDIENT_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.json(serializePrepared(prepared));
   } catch (error) {
     console.error("updatePreparedIngredient error:", error);
@@ -366,7 +395,17 @@ export async function updatePreparedIngredient(req: Request, res: Response) {
  */
 export async function deletePreparedIngredient(req: Request, res: Response) {
   try {
-    await prisma.preparedIngredient.delete({ where: { id: req.params.id } });
+    const deleted = await prisma.preparedIngredient.delete({ where: { id: req.params.id } });
+
+    await logActivity(prisma, {
+      entityType: "PreparedIngredient",
+      entityId: deleted.id,
+      entityName: deleted.name,
+      action: "DELETE",
+      changes: diffFields(deleted, {}, PREPARED_INGREDIENT_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(204).send();
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
