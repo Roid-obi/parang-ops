@@ -4,6 +4,32 @@ import prisma from "../prismaClient";
 import { deriveStockStatus, comparableLowStockThreshold } from "../utils/stockStatus";
 import { applyPurchase, applyAdjustment } from "../utils/rawIngredientStock";
 import { stockItemCosts } from "../utils/costing";
+import { logActivity, diffFields } from "../utils/activityLog";
+
+/** Definitional fields logged by the RawIngredient activity trail —
+ * deliberately excludes stok/hargaBeli/tanggalBeli/dibeliOleh, which
+ * already have their own history via RawIngredientStockEvent (see
+ * purchaseIngredient/adjustIngredient below). */
+const RAW_INGREDIENT_LOG_FIELDS = [
+  "namaBahan",
+  "brand",
+  "stockCategory",
+  "subKategori",
+  "inventoryCategoryId",
+  "costGroup",
+  "satuan",
+  "planningUnit",
+  "weightPerPack",
+  "weightPerPackUnit",
+  "stockPlanned",
+  "pricePerUnit",
+  "lowStockThreshold",
+  "lowStockThresholdUnit",
+  "supplier",
+  "supplierContact",
+  "tanggalExpired",
+  "imageUrl",
+] as const;
 
 /**
  * Level 1 of the cost hierarchy — attaches each item's reference and
@@ -234,6 +260,15 @@ export async function resetStockData(req: Request, res: Response) {
     if (skipped > 0) {
       notes.push(`${skipped} item(s) kept because they're still referenced somewhere unexpected`);
     }
+
+    await logActivity(prisma, {
+      entityType: "RawIngredient",
+      entityId: "bulk-reset",
+      entityName: "Stock List (bulk reset)",
+      action: "DELETE",
+      changes: [{ field: "deleted", from: null, to: deleted }],
+      actorName: req.actorName,
+    });
 
     res.json({
       message:
@@ -554,6 +589,15 @@ export async function createIngredient(req: Request, res: Response) {
       include: { inventoryCategory: true, supplierLinks: { include: { supplier: true } } },
     });
 
+    await logActivity(prisma, {
+      entityType: "RawIngredient",
+      entityId: ingredient.id,
+      entityName: ingredient.namaBahan,
+      action: "CREATE",
+      changes: diffFields({}, ingredient, RAW_INGREDIENT_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(201).json(ingredient);
   } catch (error) {
     console.error("createIngredient error:", error);
@@ -672,6 +716,15 @@ export async function updateIngredient(req: Request, res: Response) {
         imageUrl: imageUrl !== undefined ? imageUrl : existing.imageUrl,
       },
       include: { inventoryCategory: true, supplierLinks: { include: { supplier: true } } },
+    });
+
+    await logActivity(prisma, {
+      entityType: "RawIngredient",
+      entityId: ingredient.id,
+      entityName: ingredient.namaBahan,
+      action: "UPDATE",
+      changes: diffFields(existing, ingredient, RAW_INGREDIENT_LOG_FIELDS),
+      actorName: req.actorName,
     });
 
     res.json(ingredient);
@@ -898,7 +951,17 @@ export async function getIngredientUsageHistory(req: Request, res: Response) {
  */
 export async function deleteIngredient(req: Request, res: Response) {
   try {
-    await prisma.rawIngredient.delete({ where: { id: req.params.id } });
+    const deleted = await prisma.rawIngredient.delete({ where: { id: req.params.id } });
+
+    await logActivity(prisma, {
+      entityType: "RawIngredient",
+      entityId: deleted.id,
+      entityName: deleted.namaBahan,
+      action: "DELETE",
+      changes: diffFields(deleted, {}, RAW_INGREDIENT_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(204).send();
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {

@@ -1,10 +1,13 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
+import { logActivity, diffFields } from "../utils/activityLog";
 
 const VALID_STATUSES = ["ACTIVE", "INACTIVE"];
 
 const SUPPLIERS_RESET_PHRASE = "confirm reset suppliers";
+
+const SUPPLIER_LOG_FIELDS = ["supplierName", "contactPerson", "phone", "notes", "status"] as const;
 
 /**
  * POST /api/suppliers/reset
@@ -25,6 +28,15 @@ export async function resetSuppliersData(req: Request, res: Response) {
     }
 
     const { count: deleted } = await prisma.supplier.deleteMany({});
+
+    await logActivity(prisma, {
+      entityType: "Supplier",
+      entityId: "bulk-reset",
+      entityName: "Suppliers (bulk reset)",
+      action: "DELETE",
+      changes: [{ field: "deleted", from: null, to: deleted }],
+      actorName: req.actorName,
+    });
 
     res.json({
       message: `Reset complete. ${deleted} supplier(s) removed. Linked Stock List items were kept.`,
@@ -300,6 +312,15 @@ export async function createSupplier(req: Request, res: Response) {
       include: { _count: { select: { items: true } } },
     });
 
+    await logActivity(prisma, {
+      entityType: "Supplier",
+      entityId: supplier.id,
+      entityName: supplier.supplierName,
+      action: "CREATE",
+      changes: diffFields({}, supplier, SUPPLIER_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(201).json(serializeSupplier(supplier));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -321,6 +342,9 @@ export async function createSupplier(req: Request, res: Response) {
  */
 export async function updateSupplier(req: Request, res: Response) {
   try {
+    const existing = await prisma.supplier.findUnique({ where: { id: req.params.id } });
+    if (!existing) return res.status(404).json({ message: "Supplier not found" });
+
     const { supplierName, contactPerson, phone, notes, status, stockItemIds } = req.body;
 
     if (!supplierName || !String(supplierName).trim()) {
@@ -373,7 +397,25 @@ export async function updateSupplier(req: Request, res: Response) {
       include: { _count: { select: { items: true } } },
     });
 
-    res.json(serializeSupplier(refreshed ?? supplier));
+    const afterSupplier = refreshed ?? supplier;
+    const fieldChanges = diffFields(existing, afterSupplier, SUPPLIER_LOG_FIELDS);
+    if (toAdd.length || toRemove.length) {
+      fieldChanges.push({
+        field: "linkedStockItems",
+        from: existingIds.size,
+        to: nextIds.size,
+      });
+    }
+    await logActivity(prisma, {
+      entityType: "Supplier",
+      entityId: req.params.id,
+      entityName: afterSupplier.supplierName,
+      action: "UPDATE",
+      changes: fieldChanges,
+      actorName: req.actorName,
+    });
+
+    res.json(serializeSupplier(afterSupplier));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return res.status(409).json({ message: "A supplier with this name already exists." });
@@ -397,7 +439,17 @@ export async function updateSupplier(req: Request, res: Response) {
  */
 export async function deleteSupplier(req: Request, res: Response) {
   try {
-    await prisma.supplier.delete({ where: { id: req.params.id } });
+    const deleted = await prisma.supplier.delete({ where: { id: req.params.id } });
+
+    await logActivity(prisma, {
+      entityType: "Supplier",
+      entityId: deleted.id,
+      entityName: deleted.supplierName,
+      action: "DELETE",
+      changes: diffFields(deleted, {}, SUPPLIER_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(204).send();
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {

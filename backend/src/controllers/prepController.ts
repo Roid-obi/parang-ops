@@ -2,9 +2,19 @@ import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
 import { prepItemCosts, repackedItemCosts, stockItemCosts } from "../utils/costing";
+import { logActivity, diffFields } from "../utils/activityLog";
 
 const VALID_STATUSES = ["ACTIVE", "INACTIVE"];
 const PREP_ITEMS_RESET_PHRASE = "confirm reset prep items";
+
+const PREP_CATEGORY_LOG_FIELDS = ["name", "description", "status"] as const;
+const PREP_ITEM_LOG_FIELDS = [
+  "name",
+  "prepCategoryId",
+  "status",
+  "expectedOutputQty",
+  "expectedOutputUnit",
+] as const;
 
 /* ------------------------------------------------------------------ */
 /* Prep Categories — Category List's third tab                         */
@@ -115,6 +125,16 @@ export async function createPrepCategory(req: Request, res: Response) {
       },
       include: { _count: { select: { prepItems: true } } },
     });
+
+    await logActivity(prisma, {
+      entityType: "PrepCategory",
+      entityId: category.id,
+      entityName: category.name,
+      action: "CREATE",
+      changes: diffFields({}, category, PREP_CATEGORY_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(201).json(serializePrepCategory(category));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -147,6 +167,16 @@ export async function updatePrepCategory(req: Request, res: Response) {
       },
       include: { _count: { select: { prepItems: true } } },
     });
+
+    await logActivity(prisma, {
+      entityType: "PrepCategory",
+      entityId: category.id,
+      entityName: category.name,
+      action: "UPDATE",
+      changes: diffFields(existing, category, PREP_CATEGORY_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.json(serializePrepCategory(category));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -168,7 +198,17 @@ export async function deletePrepCategory(req: Request, res: Response) {
         message: `Can't delete — ${inUse} prep item(s) still use this category. Reassign them first.`,
       });
     }
-    await prisma.prepCategory.delete({ where: { id: req.params.id } });
+    const deleted = await prisma.prepCategory.delete({ where: { id: req.params.id } });
+
+    await logActivity(prisma, {
+      entityType: "PrepCategory",
+      entityId: deleted.id,
+      entityName: deleted.name,
+      action: "DELETE",
+      changes: diffFields(deleted, {}, PREP_CATEGORY_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(204).send();
   } catch (error) {
     console.error("deletePrepCategory error:", error);
@@ -578,6 +618,16 @@ export async function createPrepItem(req: Request, res: Response) {
         },
       });
       await ensurePrepStock(tx, created, expectedOutputUnit);
+
+      await logActivity(tx, {
+        entityType: "PrepItem",
+        entityId: created.id,
+        entityName: created.name,
+        action: "CREATE",
+        changes: diffFields({}, created, PREP_ITEM_LOG_FIELDS),
+        actorName: req.actorName,
+      });
+
       return tx.prepItem.findUniqueOrThrow({
         where: { id: created.id },
         include: PREP_ITEM_INCLUDE,
@@ -634,6 +684,16 @@ export async function updatePrepItem(req: Request, res: Response) {
         },
       });
       await ensurePrepStock(tx, edited, expectedOutputUnit);
+
+      await logActivity(tx, {
+        entityType: "PrepItem",
+        entityId: edited.id,
+        entityName: edited.name,
+        action: "UPDATE",
+        changes: diffFields(existing, edited, PREP_ITEM_LOG_FIELDS),
+        actorName: req.actorName,
+      });
+
       return tx.prepItem.findUniqueOrThrow({
         where: { id: edited.id },
         include: PREP_ITEM_INCLUDE,
@@ -684,6 +744,15 @@ export async function deletePrepItem(req: Request, res: Response) {
     await prisma.$transaction(async (tx) => {
       if (pool) await tx.preparedIngredient.delete({ where: { id: pool.id } });
       await tx.prepItem.delete({ where: { id: req.params.id } });
+
+      await logActivity(tx, {
+        entityType: "PrepItem",
+        entityId: existing.id,
+        entityName: existing.name,
+        action: "DELETE",
+        changes: diffFields(existing, {}, PREP_ITEM_LOG_FIELDS),
+        actorName: req.actorName,
+      });
     });
     res.status(204).send();
   } catch (error) {
@@ -706,6 +775,15 @@ export async function resetPrepItems(req: Request, res: Response) {
 
     const kept = await prisma.prepItem.count({ where: { prepLogs: { some: {} } } });
     const { count: deleted } = await prisma.prepItem.deleteMany({ where: { prepLogs: { none: {} } } });
+
+    await logActivity(prisma, {
+      entityType: "PrepItem",
+      entityId: "bulk-reset",
+      entityName: "Prep Items (bulk reset)",
+      action: "DELETE",
+      changes: [{ field: "deleted", from: null, to: deleted }],
+      actorName: req.actorName,
+    });
 
     res.json({
       message:

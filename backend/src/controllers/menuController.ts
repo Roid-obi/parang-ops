@@ -7,6 +7,17 @@ import {
   preparedUnitCostOf,
 } from "../utils/recipeCost";
 import { prepItemCosts, repackedItemCosts, stockItemCosts } from "../utils/costing";
+import { logActivity, diffFields } from "../utils/activityLog";
+
+const MENU_LOG_FIELDS = [
+  "menuName",
+  "majooSku",
+  "segment",
+  "productCategoryId",
+  "sellingPrice",
+  "wasteBufferMode",
+  "wasteBufferValue",
+] as const;
 
 /** Distinguishes "the caller sent an unusable recipe" (400) from a real
  * server fault (500) — buildIngredientRows throws for both a rejected
@@ -536,6 +547,15 @@ export async function createMenu(req: Request, res: Response) {
       include: menuInclude,
     });
 
+    await logActivity(prisma, {
+      entityType: "Menu",
+      entityId: menu.id,
+      entityName: menu.menuName,
+      action: "CREATE",
+      changes: diffFields({}, menu, MENU_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(201).json(serializeMenu(menu));
   } catch (error) {
     console.error("createMenu error:", error);
@@ -623,6 +643,15 @@ export async function updateMenu(req: Request, res: Response) {
       });
     });
 
+    await logActivity(prisma, {
+      entityType: "Menu",
+      entityId: menu.id,
+      entityName: menu.menuName,
+      action: "UPDATE",
+      changes: diffFields(existing, menu, MENU_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.json(serializeMenu(menu));
   } catch (error) {
     console.error("updateMenu error:", error);
@@ -643,7 +672,17 @@ export async function updateMenu(req: Request, res: Response) {
  */
 export async function deleteMenu(req: Request, res: Response) {
   try {
-    await prisma.menu.delete({ where: { id: req.params.id } });
+    const deleted = await prisma.menu.delete({ where: { id: req.params.id } });
+
+    await logActivity(prisma, {
+      entityType: "Menu",
+      entityId: deleted.id,
+      entityName: deleted.menuName,
+      action: "DELETE",
+      changes: diffFields(deleted, {}, MENU_LOG_FIELDS),
+      actorName: req.actorName,
+    });
+
     res.status(204).send();
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
@@ -682,6 +721,15 @@ export async function resetProductsData(req: Request, res: Response) {
 
     const affectedSales = await prisma.transaction.count({ where: { menuId: { not: null } } });
     const { count: deleted } = await prisma.menu.deleteMany({});
+
+    await logActivity(prisma, {
+      entityType: "Menu",
+      entityId: "bulk-reset",
+      entityName: "Products (bulk reset)",
+      action: "DELETE",
+      changes: [{ field: "deleted", from: null, to: deleted }],
+      actorName: req.actorName,
+    });
 
     res.json({
       message:

@@ -16,7 +16,7 @@
  *     products, suppliers
  *   Inventory: stock-purchase, repacked-stock, preparation-log
  *   Staff: staff, attendance
- *   Operations: clean-up-log
+ *   Operations: clean-up-log, activity-log
  *
  * "products" is the current name for what was "Recipe Management" in
  * earlier versions of this app — same underlying Menu/MenuIngredient
@@ -42,4 +42,5 @@ export type DatabaseTab =
   | "waste-log"
   | "staff"
   | "attendance"
-  | "clean-up-log";
+  | "clean-up-log"
+  | "activity-log";

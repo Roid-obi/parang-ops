@@ -21,6 +21,7 @@ import {
   Trash2,
   Coffee,
   FileBarChart2,
+  History,
 } from "lucide-react";
 import { DatabaseTab } from "../types/navigation";
 import { useAuth } from "../context/AuthContext";
@@ -87,6 +88,7 @@ const STAFF_LEAVES: Leaf[] = [
 
 const OPERATIONS_LEAVES: Leaf[] = [
   { key: "clean-up-log", icon: <Brush className="w-4 h-4" />, label: "Clean-up Log" },
+  { key: "activity-log", icon: <History className="w-4 h-4" />, label: "Activity Log" },
 ];
 
 /** Every navigable (non-inert) leaf, flattened in the same order as

@@ -20,11 +20,14 @@ import inventoryAdjustmentsRoutes from "./routes/inventoryAdjustments";
 import repackedItemRoutes from "./routes/repackedItemRoutes";
 import { prepCategoryRoutes, prepItemRoutes } from "./routes/prepRoutes";
 import ingredientMovementRoutes from "./routes/ingredientMovementRoutes";
+import activityLogRoutes from "./routes/activityLogRoutes";
+import { actorMiddleware } from "./middleware/actor";
 
 const app = express();
 
 app.use(cors());
 app.use(express.json({ limit: "10mb" }));
+app.use(actorMiddleware);
 
 app.get("/health", (_req, res) => {
   res.json({ status: "ok", service: "parang-ops-backend" });
@@ -52,6 +55,7 @@ app.use("/api/repacked-items", repackedItemRoutes);
 app.use("/api/prep-categories", prepCategoryRoutes);
 app.use("/api/prep-items", prepItemRoutes);
 app.use("/api/reports/ingredient-movement", ingredientMovementRoutes);
+app.use("/api/activity-log", activityLogRoutes);
 
 // Fallback 404
 app.use((_req, res) => {

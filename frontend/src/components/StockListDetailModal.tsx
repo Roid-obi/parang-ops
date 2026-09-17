@@ -1,6 +1,9 @@
+import { useEffect, useState } from "react";
 import { X, Pencil, Trash2 } from "lucide-react";
 import { RawIngredient } from "../types/ingredient";
 import { displaySupplierInfo } from "../utils/supplierInfo";
+import { fetchActivityLog } from "../api/activityLog";
+import { ActivityLogEntry, EMPTY_ACTIVITY_LOG_FILTERS } from "../types/activityLog";
 
 function formatDateTime(iso?: string | null) {
   if (!iso) return "—";
@@ -18,6 +21,23 @@ function formatRupiah(value?: number | null) {
   return `Rp ${value.toLocaleString("id-ID")}`;
 }
 
+const ACTIVITY_ACTION_BADGE_STYLES: Record<ActivityLogEntry["action"], string> = {
+  CREATE: "bg-status-instockBg text-status-instock",
+  UPDATE: "bg-amber-100 text-amber-800",
+  DELETE: "bg-status-lowBg text-status-low",
+};
+
+const ACTIVITY_ACTION_LABELS: Record<ActivityLogEntry["action"], string> = {
+  CREATE: "Dibuat",
+  UPDATE: "Diubah",
+  DELETE: "Dihapus",
+};
+
+function formatChangeValue(v: unknown) {
+  if (v === null || v === undefined || v === "") return "—";
+  return String(v);
+}
+
 interface StockListDetailModalProps {
   ingredient: RawIngredient;
   onClose: () => void;
@@ -32,9 +52,12 @@ interface StockListDetailModalProps {
  * Contact). Deliberately no Category/Sub-Category (dropped per an
  * explicit request — the table's own Inventory Type/Category columns
  * already cover that grouping), no photo, no Cost Group, no Expiry
- * Date, no Record Purchase/Adjust Stock actions, and no Usage History
- * — those all belong to the actual purchased stock, which now lives on
- * the Stock Purchase page instead.
+ * Date, and no Record Purchase/Adjust Stock actions or Usage History
+ * (stock movements) — those all belong to the actual purchased stock,
+ * which now lives on the Stock Purchase page instead. The "Riwayat
+ * Perubahan" section below is a different thing: a field-level
+ * create/update/delete audit trail for this definitional record itself
+ * (see ActivityLog / GET /api/activity-log), not a stock movement log.
  */
 export default function StockListDetailModal({
   ingredient,
@@ -47,6 +70,25 @@ export default function StockListDetailModal({
       ? ingredient.stockPlanned * ingredient.pricePerUnit
       : null;
   const supplierInfo = displaySupplierInfo(ingredient);
+
+  const [history, setHistory] = useState<ActivityLogEntry[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setHistoryLoading(true);
+    fetchActivityLog("", 1, 10, { ...EMPTY_ACTIVITY_LOG_FILTERS, entityType: "RawIngredient" }, ingredient.id)
+      .then((data) => {
+        if (!cancelled) setHistory(data.items);
+      })
+      .catch((err) => console.error("Failed to load change history:", err))
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ingredient.id]);
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
@@ -133,6 +175,49 @@ export default function StockListDetailModal({
           <p className="text-xs text-parang-subtle mt-5 pt-4 border-t border-parang-divider font-mono">
             Last updated {formatDateTime(ingredient.updatedAt)}
           </p>
+
+          <div className="mt-5 pt-4 border-t border-parang-divider">
+            <p className="text-xs font-semibold uppercase tracking-wide text-parang-subtle mb-2">
+              Riwayat Perubahan
+            </p>
+            {historyLoading ? (
+              <p className="text-sm text-parang-subtle">Loading...</p>
+            ) : history.length === 0 ? (
+              <p className="text-sm text-parang-subtle">Belum ada riwayat perubahan.</p>
+            ) : (
+              <div className="border border-parang-divider rounded-lg overflow-hidden max-h-56 overflow-y-auto">
+                {history.map((entry, idx) => (
+                  <div
+                    key={entry.id}
+                    className={`px-3.5 py-2.5 text-sm ${idx % 2 === 1 ? "bg-gray-50/60" : ""}`}
+                  >
+                    <div className="flex items-center gap-2 mb-1">
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${ACTIVITY_ACTION_BADGE_STYLES[entry.action]}`}
+                      >
+                        {ACTIVITY_ACTION_LABELS[entry.action]}
+                      </span>
+                      <span className="text-parang-subtle text-xs font-mono whitespace-nowrap">
+                        {formatDateTime(entry.createdAt)}
+                      </span>
+                      <span className="text-xs text-parang-subtle ml-auto">by {entry.actorName}</span>
+                    </div>
+                    {entry.changes && entry.changes.length > 0 && (
+                      <div className="space-y-0.5 mt-1">
+                        {entry.changes.map((c, i) => (
+                          <p key={i} className="text-xs font-mono text-parang-text">
+                            <span className="text-parang-subtle">{c.field}:</span>{" "}
+                            {formatChangeValue(c.from)} <span className="text-parang-subtle">→</span>{" "}
+                            <span className="font-semibold">{formatChangeValue(c.to)}</span>
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Actions */}

@@ -1271,3 +1271,37 @@ model InventoryAdjustment {
 
   @@map("inventory_adjustments")
 }
+
+enum ActivityAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+/// Generic create/update/delete audit trail for Master Data (Category
+/// List, Stock List, Repacked Items, Prep Items, Products, Suppliers)
+/// and Inventory (Repacked Stock, Prepared Ingredients) records —
+/// answers "who changed what, and when" across the app. Deliberately
+/// polymorphic (entityType + entityId as plain strings, not a real
+/// relation) rather than one table per entity, since it needs to
+/// outlive the record it describes (a DELETE row must still be
+/// readable after the row it points to is gone) and cover ~10
+/// unrelated models with one mechanism. `entityName` is a snapshot of
+/// a human-readable label at the time of the event, so the log stays
+/// readable even after a rename or deletion. `changes` holds a
+/// [{field, from, to}] diff for all three actions uniformly — see
+/// diffFields() in utils/activityLog.ts.
+model ActivityLog {
+  id         String         @id @default(uuid())
+  entityType String         @map("entity_type")
+  entityId   String         @map("entity_id")
+  entityName String?        @map("entity_name")
+  action     ActivityAction
+  changes    Json?
+  actorName  String         @default("Unknown Staff") @map("actor_name")
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("activity_logs")
+}
