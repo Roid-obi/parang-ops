@@ -6,11 +6,29 @@ import { createAdjustment } from "../api/inventoryAdjustments";
 import { fetchAllIngredients } from "../api/ingredients";
 import { fetchAllPackedStocks } from "../api/packedStock";
 import { fetchLoggedPrepStock } from "../api/preparedIngredients";
+import { getAlternativeUnits, convertUnit } from "../utils/unitConversion";
 
 interface Props {
   category: AdjustmentCategory;
   onClose: () => void;
   onSaved: () => void;
+}
+
+/** How much of `item` is left on hand, in the unit that item is
+ * actually tracked in — PACKED stores `stok` as a pack count, so its
+ * comparable "available" figure has to be converted the same way the
+ * backend converts it back (packs × weightPerPack). Used both for the
+ * dropdown's own "X available" hint and for the selected item's stock
+ * check. */
+function getItemAvailability(itemType: InventoryItemType, item: any): { quantity: number; unit: string } {
+  if (itemType === "PACKED") {
+    return { quantity: item.stok * item.weightPerPack, unit: item.weightUnit };
+  }
+  return { quantity: item.stok, unit: item.satuan };
+}
+
+function formatQty(n: number) {
+  return Number(n.toFixed(2));
 }
 
 export default function NewAdjustmentModal({ category, onClose, onSaved }: Props) {
@@ -20,6 +38,7 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
   const [itemType, setItemType] = useState<InventoryItemType>("RAW");
   const [itemId, setItemId] = useState("");
   const [quantity, setQuantity] = useState("");
+  const [inputUnit, setInputUnit] = useState("");
   const [reason, setReason] = useState("");
 
   const [rawItems, setRawItems] = useState<any[]>([]);
@@ -32,32 +51,46 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
     fetchLoggedPrepStock().then(setPrepItems).catch(() => {});
   }, []);
 
-  const activePool = itemType === "RAW" ? rawItems 
-    : itemType === "PACKED" ? packedItems 
+  const activePool = itemType === "RAW" ? rawItems
+    : itemType === "PACKED" ? packedItems
     : prepItems;
 
   const selectedItem = activePool.find(i => i.id === itemId);
+  const { quantity: availableQuantity, unit: unitLabel } = selectedItem
+    ? getItemAvailability(itemType, selectedItem)
+    : { quantity: undefined as number | undefined, unit: "" };
 
-  const unitLabel = itemType === "RAW" ? selectedItem?.satuan
-    : itemType === "PACKED" ? selectedItem?.weightUnit
-    : itemType === "PREPARED" ? selectedItem?.satuan
-    : "";
+  // Every unit this item's quantity can be typed in — its own unit
+  // first, then any simple metric equivalent (kg<->gram, L<->mL) — so
+  // e.g. a 5000 gram item can be logged as "5 kg" without the user
+  // doing the math themselves.
+  const alternativeUnits = unitLabel ? [unitLabel, ...getAlternativeUnits(unitLabel)] : [];
 
-  // PACKED stores `stok` as a pack count, but this form takes the
-  // quantity in the pack's own weight unit (see unitLabel above) — so
-  // the comparable "available" figure has to be converted the same
-  // way the backend converts it back (quantity / weightPerPack).
-  const availableQuantity = !selectedItem ? undefined
-    : itemType === "PACKED" ? selectedItem.stok * selectedItem.weightPerPack
-    : selectedItem.stok;
+  // Reset to the new item's own unit whenever the selected item
+  // changes, rather than leaving a stale unit (or quantity) from
+  // whatever was previously selected.
+  useEffect(() => {
+    setInputUnit(unitLabel);
+    setQuantity("");
+  }, [itemId, itemType]);
+
+  // What actually gets validated/submitted — the item's own unit is
+  // what stock and cost are tracked in server-side, so a quantity typed
+  // in an alternate unit (see alternativeUnits above) is converted back
+  // before anything else touches it.
+  const quantityInNativeUnit = (() => {
+    const raw = Number(quantity) || 0;
+    if (!inputUnit || inputUnit === unitLabel) return raw;
+    return convertUnit(raw, inputUnit, unitLabel) ?? raw;
+  })();
 
   const title = category === "USAGE" ? "Record Usage" : "Record Waste";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!itemId) return window.alert("Please select an item");
-    if (Number(quantity) <= 0) return window.alert("Quantity must be greater than 0");
-    if (availableQuantity !== undefined && Number(quantity) > availableQuantity) {
+    if (quantityInNativeUnit <= 0) return window.alert("Quantity must be greater than 0");
+    if (availableQuantity !== undefined && quantityInNativeUnit > availableQuantity) {
       return window.alert(`Quantity exceeds available stock (${availableQuantity} ${unitLabel})`);
     }
 
@@ -67,7 +100,7 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
         category,
         itemType,
         itemId,
-        quantity: Number(quantity),
+        quantity: quantityInNativeUnit,
         reason: reason.trim(),
         recordedBy: staff?.fullName || "Unknown Staff",
       };
@@ -113,38 +146,56 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
               <span className="block text-sm font-medium text-parang-text mb-1.5">Select Item</span>
               <select value={itemId} onChange={(e) => setItemId(e.target.value)} className="input" required>
                 <option value="">-- Choose Item --</option>
-                {activePool.map(i => (
-                  <option key={i.id} value={i.id}>
-                    {itemType === "RAW" ? i.namaBahan : itemType === "PACKED" ? i.packName : i.name}
-                  </option>
-                ))}
+                {activePool.map(i => {
+                  const name = itemType === "RAW" ? i.namaBahan : itemType === "PACKED" ? i.packName : i.name;
+                  const { quantity: avail, unit } = getItemAvailability(itemType, i);
+                  return (
+                    <option key={i.id} value={i.id}>
+                      {name} — {formatQty(avail)} {unit} tersedia
+                    </option>
+                  );
+                })}
               </select>
             </label>
           </div>
 
           <label className="block">
             <span className="block text-sm font-medium text-parang-text mb-1.5">Quantity</span>
-            <div className="relative">
+            <div className="flex items-center gap-1.5">
               <input
                 type="number"
                 step="any"
                 min="0.01"
-                max={availableQuantity}
                 required
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
-                className="input pr-16"
+                className="input"
                 placeholder="e.g. 50"
               />
-              <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
-                <span className="text-sm font-medium text-parang-subtle bg-gray-50 px-2 py-0.5 rounded border border-parang-outline">
+              {alternativeUnits.length > 1 ? (
+                <select
+                  value={inputUnit || unitLabel}
+                  onChange={(e) => setInputUnit(e.target.value)}
+                  className="input w-24 shrink-0 text-sm"
+                >
+                  {alternativeUnits.map((u) => (
+                    <option key={u} value={u}>{u}</option>
+                  ))}
+                </select>
+              ) : (
+                <span className="input w-24 shrink-0 flex items-center justify-center bg-gray-50 text-parang-subtle">
                   {unitLabel || "?"}
                 </span>
-              </div>
+              )}
             </div>
-            {selectedItem && (
+            {inputUnit && unitLabel && inputUnit !== unitLabel && quantity && (
               <p className="mt-1 text-xs text-parang-subtle">
-                Available: {availableQuantity} {unitLabel}
+                = {formatQty(quantityInNativeUnit)} {unitLabel}
+              </p>
+            )}
+            {selectedItem && availableQuantity !== undefined && (
+              <p className="mt-1 text-xs text-parang-subtle">
+                Available: {formatQty(availableQuantity)} {unitLabel}
               </p>
             )}
           </label>
