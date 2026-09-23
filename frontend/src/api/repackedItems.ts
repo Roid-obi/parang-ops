@@ -1,8 +1,8 @@
 import { API_URL } from "./config";
 import { PaginatedResponse } from "../types/ingredient";
 import {
-  NewRepackedItemForm,
   RepackedItem,
+  RepackedItemPayload,
   RepackedItemDetail,
   RepackedItemFilterOptions,
   RepackedItemFilterState,
@@ -59,32 +59,23 @@ export async function fetchRepackedItemById(
   return handleResponse(res);
 }
 
-function buildPayload(form: NewRepackedItemForm) {
-  return {
-    name: form.name,
-    sourceIngredientId: form.sourceIngredientId,
-    packSize: Number(form.packSize),
-    status: form.status,
-  };
-}
-
-export async function createRepackedItem(form: NewRepackedItemForm): Promise<RepackedItem> {
+export async function createRepackedItem(payload: RepackedItemPayload): Promise<RepackedItem> {
   const res = await fetch(BASE_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(buildPayload(form)),
+    body: JSON.stringify(payload),
   });
   return handleResponse(res);
 }
 
 export async function updateRepackedItem(
   id: string,
-  form: NewRepackedItemForm
+  payload: RepackedItemPayload
 ): Promise<RepackedItem> {
   const res = await fetch(`${BASE_URL}/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(buildPayload(form)),
+    body: JSON.stringify(payload),
   });
   return handleResponse(res);
 }

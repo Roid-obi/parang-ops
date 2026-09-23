@@ -1,7 +1,12 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
-import { prepItemCosts, repackedItemCosts, stockItemCosts } from "../utils/costing";
+import {
+  prepItemCosts,
+  repackedItemCosts,
+  stockItemCosts,
+  REPACK_COMPOSITION_COST_SELECT,
+} from "../utils/costing";
 import { logActivity, diffFields } from "../utils/activityLog";
 
 const VALID_STATUSES = ["ACTIVE", "INACTIVE"];
@@ -234,6 +239,7 @@ const PREP_ITEM_INCLUDE = {
           id: true,
           name: true,
           packSize: true,
+          packUnit: true,
           // Cost inputs for level 3 — derived per read, never stored.
           sourceIngredient: {
             select: {
@@ -245,6 +251,7 @@ const PREP_ITEM_INCLUDE = {
               hargaBeli: true,
             },
           },
+          ingredients: REPACK_COMPOSITION_COST_SELECT,
         },
       },
       rawIngredient: {
@@ -298,7 +305,7 @@ function serializePrepItem(item: any) {
         qty: (repacked?.packSize ?? 0) * packs,
         packCount: packs,
         packSize: repacked?.packSize ?? 0,
-        unit: repacked?.sourceIngredient?.satuan ?? "",
+        unit: repacked?.packUnit ?? repacked?.sourceIngredient?.satuan ?? "",
         referenceCost: cost.reference * packs,
         currentCost: cost.current * packs,
       };

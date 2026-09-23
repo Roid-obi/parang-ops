@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
 import { derivePrepStockHealth } from "../utils/stockStatus";
 import { preparedUnitCostOf } from "../utils/recipeCost";
-import { prepItemCosts } from "../utils/costing";
+import { prepItemCosts, REPACK_COMPOSITION_COST_SELECT } from "../utils/costing";
 import { logActivity, diffFields } from "../utils/activityLog";
 
 const PREPARED_INGREDIENT_LOG_FIELDS = [
@@ -35,6 +35,7 @@ export const PREP_ITEM_INCLUDE = {
               id: true,
               name: true,
               packSize: true,
+              packUnit: true,
               sourceIngredient: {
                 select: {
                   satuan: true,
@@ -45,6 +46,7 @@ export const PREP_ITEM_INCLUDE = {
                   hargaBeli: true,
                 },
               },
+              ingredients: REPACK_COMPOSITION_COST_SELECT,
             },
           },
           rawIngredient: {
@@ -94,7 +96,7 @@ function serializePrepared(p: any) {
           id: l.repackedItem.id,
           name: l.repackedItem.name,
           qty: l.repackedItem.packSize,
-          unit: l.repackedItem.sourceIngredient.satuan,
+          unit: l.repackedItem.packUnit,
         };
       }) ?? [],
     stockCategory: p.stockCategory,

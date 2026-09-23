@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { derivePrepStockHealth } from "./stockStatus";
 import { unitCostOf } from "./recipeCost";
+import { packedStockCosts } from "./costing";
 
 type TxClient = Prisma.TransactionClient;
 
@@ -82,7 +83,10 @@ export async function applyPrepLogInputEffect(
     } else if (input.packedStockId) {
       const packedStock = await tx.packedStock.findUnique({
         where: { id: input.packedStockId },
-        include: { sourceIngredient: { select: { hargaBeli: true, stok: true, stockCategory: true, subKategori: true } } },
+        include: {
+          sourceIngredient: { select: { hargaBeli: true, stok: true, stockCategory: true, subKategori: true } },
+          ingredients: { select: { quantityPerPack: true, rawIngredient: { select: { hargaBeli: true, stok: true } } } },
+        },
       });
       if (!packedStock) continue;
 
@@ -94,7 +98,7 @@ export async function applyPrepLogInputEffect(
       }
 
       const weightConsumed = input.quantity * packedStock.weightPerPack;
-      const costAtUse = Math.round(unitCostOf(packedStock.sourceIngredient) * weightConsumed);
+      const costAtUse = Math.round(packedStockCosts(packedStock).current * weightConsumed);
       totalRawCost += costAtUse;
       breakdown.push({ sourceType: "REPACKED", packedStockId: input.packedStockId, costAtUse });
 

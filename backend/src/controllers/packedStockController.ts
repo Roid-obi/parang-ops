@@ -4,6 +4,7 @@ import prisma from "../prismaClient";
 import { deriveStockStatus, comparableLowStockThreshold } from "../utils/stockStatus";
 import { buildPackedStockCode } from "../utils/packedStockCode";
 import { logActivity, diffFields } from "../utils/activityLog";
+import { repackComposition } from "../utils/costing";
 
 const PACKED_STOCK_LOG_FIELDS = [
   "packName",
@@ -28,9 +29,31 @@ const SOURCE_INGREDIENT_SELECT = {
   inventoryCategory: { select: { inventoryType: true, name: true } },
 } as const;
 
+/** A run's frozen composition (see PackedStockIngredient) — what the
+ * cards list under a blend so it reads "Arabica 100 g + Indonesia 100 g". */
+const PACKED_INCLUDE = {
+  sourceIngredient: { select: SOURCE_INGREDIENT_SELECT },
+  ingredients: {
+    orderBy: { position: "asc" },
+    select: {
+      quantityPerPack: true,
+      rawIngredient: {
+        select: {
+          id: true,
+          namaBahan: true,
+          satuan: true,
+          hargaBeli: true,
+          stok: true,
+          inventoryCategory: { select: { inventoryType: true, name: true } },
+        },
+      },
+    },
+  },
+} as const;
+
 /**
  * GET /api/packed-stocks
- * ?search= matches pack name or the source ingredient's name.
+ * ?search= matches pack name or any source ingredient's name.
  * ?page=&limit= paginate, same shape as GET /api/ingredients.
  */
 export async function getPackedStocks(req: Request, res: Response) {
@@ -48,6 +71,13 @@ export async function getPackedStocks(req: Request, res: Response) {
                 namaBahan: { contains: search, mode: "insensitive" as const },
               },
             },
+            {
+              ingredients: {
+                some: {
+                  rawIngredient: { namaBahan: { contains: search, mode: "insensitive" as const } },
+                },
+              },
+            },
           ],
         }
       : {};
@@ -55,7 +85,7 @@ export async function getPackedStocks(req: Request, res: Response) {
     const [items, total] = await Promise.all([
       prisma.packedStock.findMany({
         where,
-        include: { sourceIngredient: { select: SOURCE_INGREDIENT_SELECT } },
+        include: PACKED_INCLUDE,
         orderBy: { updatedAt: "desc" },
         skip: (page - 1) * limit,
         take: limit,
@@ -80,7 +110,7 @@ export async function getPackedStockById(req: Request, res: Response) {
   try {
     const item = await prisma.packedStock.findUnique({
       where: { id: req.params.id },
-      include: { sourceIngredient: { select: SOURCE_INGREDIENT_SELECT } },
+      include: PACKED_INCLUDE,
     });
     if (!item) return res.status(404).json({ message: "Repacked stock item not found" });
     res.json(item);
@@ -103,10 +133,11 @@ export async function getPackedStockById(req: Request, res: Response) {
  * than read live: see PackedStock's schema comment on why past runs
  * must keep the size they were actually cut at.
  *
- * Deducts qty * packSize from the source ingredient's stok once, at
- * creation — a definition's pack size is always in the source's own
- * satuan (see RepackedItem's schema comment), so the deduction is
- * unambiguous by construction.
+ * Deducts qty * (quantity per pack) from EACH source in the
+ * definition's composition once, at creation — every line is in its
+ * source's own satuan (see RepackedItemIngredient's schema comment), so
+ * the deduction is unambiguous by construction. What was taken from
+ * each source is frozen onto PackedStockIngredient for deletePackedStock.
  */
 export async function createPackedStock(req: Request, res: Response) {
   try {
@@ -124,7 +155,10 @@ export async function createPackedStock(req: Request, res: Response) {
 
     const repackedItem = await prisma.repackedItem.findUnique({
       where: { id: repackedItemId },
-      include: { sourceIngredient: true },
+      include: {
+        sourceIngredient: true,
+        ingredients: { orderBy: { position: "asc" }, include: { rawIngredient: true } },
+      },
     });
     if (!repackedItem) return res.status(404).json({ message: "Repacked item not found" });
     if (repackedItem.status === "INACTIVE") {
@@ -137,28 +171,46 @@ export async function createPackedStock(req: Request, res: Response) {
     const packName = repackedItem.name;
     const sourceIngredientId = source.id;
     const weightPerPack = repackedItem.packSize;
-    const weightUnit = source.satuan;
+    // The definition's own hand-entered pack unit — a blend's sources
+    // can each be in a different one.
+    const weightUnit = repackedItem.packUnit;
 
-    const totalWeight = Number(qty) * Number(weightPerPack);
-    if (totalWeight > source.stok) {
-      return res.status(400).json({
-        message: `Not enough stock: only ${source.stok} ${source.satuan} of "${source.namaBahan}" available`,
-      });
+    // Every source the pack is made of — one for a plain repack,
+    // several for a blend — and all of them must have enough on hand
+    // before anything is deducted.
+    const parts = repackComposition(repackedItem);
+    for (const part of parts) {
+      const needed = Number(qty) * part.quantity;
+      if (needed > part.rawIngredient.stok) {
+        return res.status(400).json({
+          message: `Not enough stock: need ${needed} ${part.rawIngredient.satuan} of "${part.rawIngredient.namaBahan}", only ${part.rawIngredient.stok} available`,
+        });
+      }
     }
 
     // Repacking doesn't re-price anything — it's the same purchased
-    // material, just re-portioned — so it must deduct the SAME
-    // proportional share of hargaBeli that it deducts of stok. Every
-    // downstream cost calculation (Prep Log, Product COGS, this
-    // ingredient's own Avg Cost/Unit) depends on hargaBeli always
-    // representing "cost basis of CURRENT stok" — skipping this step
-    // would silently inflate that average every time something got
+    // material, just re-portioned (or combined) — so it must deduct the
+    // SAME proportional share of hargaBeli that it deducts of stok, from
+    // each source. Every downstream cost calculation (Prep Log, Product
+    // COGS, the ingredient's own Avg Cost/Unit) depends on hargaBeli
+    // always representing "cost basis of CURRENT stok" — skipping this
+    // step would silently inflate that average every time something got
     // repacked, even though the price actually paid never changed.
-    const currentUnitCost = source.stok > 0 ? (source.hargaBeli ?? 0) / source.stok : 0;
-    const costPerPack = Math.round(currentUnitCost * Number(weightPerPack));
-    const totalCostRemoved = costPerPack * Number(qty);
-    const newSourceStok = source.stok - totalWeight;
-    const newSourceHargaBeli = Math.max(0, (source.hargaBeli ?? 0) - totalCostRemoved);
+    const snapshot = parts.map((part, position) => {
+      const raw = part.rawIngredient;
+      const unitCost = raw.stok > 0 ? (raw.hargaBeli ?? 0) / raw.stok : 0;
+      const partCostPerPack = Math.round(unitCost * part.quantity);
+      const newStok = raw.stok - Number(qty) * part.quantity;
+      return {
+        raw,
+        position,
+        quantityPerPack: part.quantity,
+        costPerPack: partCostPerPack,
+        newStok,
+        newHargaBeli: Math.max(0, (raw.hargaBeli ?? 0) - partCostPerPack * Number(qty)),
+      };
+    });
+    const costPerPack = snapshot.reduce((sum, s) => sum + s.costPerPack, 0);
 
     const sequence = (await prisma.packedStock.count()) + 1;
     const stockCode = buildPackedStockCode(
@@ -181,20 +233,30 @@ export async function createPackedStock(req: Request, res: Response) {
           costPerPack,
           packedBy,
           packedAt: packedAt ? new Date(packedAt) : new Date(),
+          ingredients: {
+            create: snapshot.map((s) => ({
+              rawIngredientId: s.raw.id,
+              quantityPerPack: s.quantityPerPack,
+              costPerPack: s.costPerPack,
+              position: s.position,
+            })),
+          },
         },
       }),
-      prisma.rawIngredient.update({
-        where: { id: sourceIngredientId },
-        data: {
-          stok: newSourceStok,
-          hargaBeli: newSourceHargaBeli,
-          status: deriveStockStatus(
-            newSourceStok,
-            source.tanggalExpired,
-            comparableLowStockThreshold(source.lowStockThreshold, source)
-          ),
-        },
-      }),
+      ...snapshot.map((s) =>
+        prisma.rawIngredient.update({
+          where: { id: s.raw.id },
+          data: {
+            stok: s.newStok,
+            hargaBeli: s.newHargaBeli,
+            status: deriveStockStatus(
+              s.newStok,
+              s.raw.tanggalExpired,
+              comparableLowStockThreshold(s.raw.lowStockThreshold, s.raw)
+            ),
+          },
+        })
+      ),
     ]);
 
     await logActivity(prisma, {
@@ -325,11 +387,12 @@ export async function updatePackedStock(req: Request, res: Response) {
 
 /**
  * DELETE /api/packed-stocks/:id
- * Restores whatever packs are still on hand (stok * weightPerPack, and
- * the matching stok * costPerPack of hargaBeli — see the schema's own
- * comment on costPerPack for why this uses the snapshotted per-pack
- * cost rather than the source's current rate) back onto the source
- * ingredient before removing the record — packs already given out are
+ * Restores whatever packs are still on hand back onto EACH source the
+ * run was cut from (stok * that source's quantity per pack, and the
+ * matching stok * its cost per pack of hargaBeli — both from the
+ * PackedStockIngredient snapshot, see the schema's own comment for why
+ * this uses the snapshot rather than the definition or the source's
+ * current rate) before removing the record — packs already given out are
  * gone in reality and can't be un-consumed, but unused ones shouldn't
  * just vanish from the books. Blocked with a friendly message if this
  * pack is used as an input in a Prep Log batch or a Product recipe
@@ -337,17 +400,32 @@ export async function updatePackedStock(req: Request, res: Response) {
  */
 export async function deletePackedStock(req: Request, res: Response) {
   try {
-    const existing = await prisma.packedStock.findUnique({ where: { id: req.params.id } });
+    const existing = await prisma.packedStock.findUnique({
+      where: { id: req.params.id },
+      include: { ingredients: true },
+    });
     if (!existing) return res.status(404).json({ message: "Repacked stock item not found" });
 
-    const restoreAmount = existing.stok * existing.weightPerPack;
-    const restoreCost = (existing.costPerPack ?? 0) * existing.stok;
+    // What this run took from each source, per pack. Runs recorded
+    // before the snapshot existed took everything from their one source.
+    const parts = existing.ingredients.length
+      ? existing.ingredients
+      : [
+          {
+            rawIngredientId: existing.sourceIngredientId,
+            quantityPerPack: existing.weightPerPack,
+            costPerPack: existing.costPerPack ?? 0,
+          },
+        ];
 
     await prisma.$transaction(async (tx) => {
-      const source = await tx.rawIngredient.findUnique({ where: { id: existing.sourceIngredientId } });
-      if (source && restoreAmount > 0) {
+      for (const part of parts) {
+        const restoreAmount = existing.stok * part.quantityPerPack;
+        if (restoreAmount <= 0) continue;
+        const source = await tx.rawIngredient.findUnique({ where: { id: part.rawIngredientId } });
+        if (!source) continue;
         const newStok = source.stok + restoreAmount;
-        const newHargaBeli = (source.hargaBeli ?? 0) + restoreCost;
+        const newHargaBeli = (source.hargaBeli ?? 0) + part.costPerPack * existing.stok;
         await tx.rawIngredient.update({
           where: { id: source.id },
           data: {
