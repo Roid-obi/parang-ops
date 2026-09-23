@@ -1,12 +1,14 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
+import { computeProfitability, preparedUnitCostOf } from "../utils/recipeCost";
 import {
-  computeIngredientCost,
-  computeProfitability,
-  preparedUnitCostOf,
-} from "../utils/recipeCost";
-import { prepItemCosts, repackedItemCosts, stockItemCosts } from "../utils/costing";
+  packedStockCosts,
+  prepItemCosts,
+  repackedItemCosts,
+  stockItemCosts,
+  REPACK_COMPOSITION_COST_SELECT,
+} from "../utils/costing";
 import { logActivity, diffFields } from "../utils/activityLog";
 
 const MENU_LOG_FIELDS = [
@@ -64,6 +66,7 @@ export const menuInclude = {
               hargaBeli: true,
             },
           },
+          ingredients: REPACK_COMPOSITION_COST_SELECT,
         },
       },
       packedStock: {
@@ -71,8 +74,17 @@ export const menuInclude = {
           id: true,
           packName: true,
           weightUnit: true,
+          weightPerPack: true,
           sourceIngredient: {
             select: { id: true, namaBahan: true, hargaBeli: true, stok: true },
+          },
+          // A blend's frozen composition — costed per source by
+          // packedStockCosts. Same cost fields as sourceIngredient above.
+          ingredients: {
+            select: {
+              quantityPerPack: true,
+              rawIngredient: { select: { hargaBeli: true, stok: true } },
+            },
           },
         },
       },
@@ -115,6 +127,7 @@ export const menuInclude = {
                           hargaBeli: true,
                         },
                       },
+                      ingredients: REPACK_COMPOSITION_COST_SELECT,
                     },
                   },
                 },
@@ -204,9 +217,9 @@ export function serializeMenu(menu: any) {
         namaBahan = mi.repackedItem.name;
         satuan = "pack";
       } else if (mi.sourceType === "PACKED") {
-        const costs = stockItemCosts(mi.packedStock.sourceIngredient);
+        const costs = packedStockCosts(mi.packedStock);
         referenceCostAtUse = Math.round(costs.reference * mi.quantity);
-        currentCostAtUse = computeIngredientCost(mi.packedStock.sourceIngredient, mi.quantity);
+        currentCostAtUse = Math.round(costs.current * mi.quantity);
         namaBahan = `${mi.packedStock.sourceIngredient?.namaBahan ?? ""} — ${mi.packedStock.packName}`;
         satuan = mi.packedStock.weightUnit;
       } else {
@@ -301,7 +314,7 @@ async function buildIngredientRows(
     packedIds.length
       ? prisma.packedStock.findMany({
           where: { id: { in: packedIds } },
-          include: { sourceIngredient: true },
+          include: { sourceIngredient: true, ingredients: { include: { rawIngredient: true } } },
         })
       : [],
     preparedIds.length
@@ -310,7 +323,10 @@ async function buildIngredientRows(
     repackedIds.length
       ? prisma.repackedItem.findMany({
           where: { id: { in: repackedIds } },
-          include: { sourceIngredient: true },
+          include: {
+            sourceIngredient: true,
+            ingredients: { orderBy: { position: "asc" }, include: { rawIngredient: true } },
+          },
         })
       : [],
     rawIds.length
@@ -366,7 +382,7 @@ async function buildIngredientRows(
         repackedItemId: null,
         rawIngredientId: null,
         quantity: row.quantity,
-        costAtUse: computeIngredientCost(packedStock.sourceIngredient, row.quantity),
+        costAtUse: Math.round(packedStockCosts(packedStock).current * row.quantity),
       };
     }
 

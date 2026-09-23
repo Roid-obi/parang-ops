@@ -103,32 +103,54 @@ export default function RepackedItemDetailsModal({
                   <RepackedItemStatusBadge status={item.status} />
                 </div>
                 <div>
-                  <FieldLabel>Source Stock Item</FieldLabel>
-                  {onViewSourceItem ? (
-                    <button
-                      type="button"
-                      onClick={onViewSourceItem}
-                      className="text-sm font-medium text-accent-primary hover:underline text-left"
-                    >
-                      {item.sourceItemName}
-                    </button>
-                  ) : (
-                    <p className="text-sm font-medium text-parang-text">{item.sourceItemName}</p>
-                  )}
+                  <FieldLabel>{item.isBlend ? "Source Stock Items" : "Source Stock Item"}</FieldLabel>
+                  <ul className="space-y-0.5">
+                    {item.ingredients.map((line) => {
+                      // Only the main source links out — it's the one
+                      // onViewSourceItem opens.
+                      const isPrimary = line.rawIngredientId === item.sourceIngredientId;
+                      return (
+                        <li key={line.rawIngredientId} className="text-sm">
+                          {isPrimary && onViewSourceItem ? (
+                            <button
+                              type="button"
+                              onClick={onViewSourceItem}
+                              className="font-medium text-accent-primary hover:underline text-left"
+                            >
+                              {line.name}
+                            </button>
+                          ) : (
+                            <span className="font-medium text-parang-text">{line.name}</span>
+                          )}
+                          {item.isBlend && (
+                            <span className="ml-1 font-mono text-xs text-parang-subtle">
+                              {line.quantity} {line.unit}
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
 
                 <Detail label="Inventory Type" value={item.inventoryType || "—"} />
                 <Detail label="Inventory Category" value={item.category || "—"} />
                 <Detail label="Pack Size" value={`${item.packSize} ${item.baseUnit}`} mono />
 
-                <Detail label="Base Unit" value={item.baseUnit} />
+                <Detail label="Pack Unit" value={item.packUnit} />
                 <Detail
                   label="Source Stock Available"
-                  value={`${item.sourceStok} ${item.baseUnit}`}
+                  value={item.ingredients
+                    .map((line) =>
+                      item.isBlend
+                        ? `${line.name}: ${line.stok} ${line.unit}`
+                        : `${line.stok} ${line.unit}`
+                    )
+                    .join(" · ")}
                   mono
                   hint={
-                    item.sourceStok >= item.packSize
-                      ? `Enough for ${Math.floor(item.sourceStok / item.packSize)} more pack(s).`
+                    item.maxPacksAvailable > 0
+                      ? `Enough for ${item.maxPacksAvailable} more pack(s).`
                       : "Not enough on hand for another pack — buy more on Stock Purchase."
                   }
                 />

@@ -125,16 +125,52 @@ export async function importStockList(req: Request, res: Response) {
     }
     const typeLabels = [...new Set(categories.map((c) => c.inventoryType))];
 
-    // "Unit Master": every base unit already in use, plus the ones the
-    // template's own Lists sheet offers. Keeping the template's list
-    // here means a fresh database still accepts a file filled straight
-    // from the downloaded template.
+    // "Unit Master": every base unit already in use, plus every unit the
+    // template's own Lists sheet offers — both its Base Unit list (gram,
+    // mL, pcs, buah) and its Purchase Unit list (L, kg, galon, pack,
+    // botol, drigen, lusin, roll, batch, slop) — plus the extra spellings
+    // found in the manager's own "Track Inventory Kopi Parang" workbook
+    // (gr, liter, krat, tabung, dirigen/jerigen, ctn/dus/karton, ons), so
+    // that real operational data isn't rejected over a label mismatch. A
+    // row's "Unit" can legitimately be either base or purchase unit,
+    // since a hand-filled or Majoo-derived sheet often puts the
+    // purchase/kemasan unit in the same column.
     const existingUnits = await prisma.rawIngredient.findMany({
       distinct: ["satuan"],
       select: { satuan: true },
     });
+    const TEMPLATE_UNITS = [
+      "gram",
+      "gr",
+      "mL",
+      "pcs",
+      "buah",
+      "L",
+      "liter",
+      "kg",
+      "ons",
+      "galon",
+      "pack",
+      "box",
+      "sack",
+      "carton",
+      "ctn",
+      "dus",
+      "karton",
+      "unit",
+      "botol",
+      "drigen",
+      "dirigen",
+      "jerigen",
+      "krat",
+      "tabung",
+      "lusin",
+      "roll",
+      "batch",
+      "slop",
+    ];
     const allowedUnits = new Set(
-      [...existingUnits.map((u) => u.satuan), "gram", "mL", "pcs", "buah"].map((u) =>
+      [...existingUnits.map((u) => u.satuan), ...TEMPLATE_UNITS].map((u) =>
         u.trim().toLowerCase()
       )
     );

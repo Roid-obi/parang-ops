@@ -287,7 +287,16 @@ export default function RepackedItemsPage({ onNavigateTab }: RepackedItemsPagePr
                       {item.name}
                     </td>
                     <td className="px-6 py-4 text-parang-text whitespace-nowrap">
-                      {item.sourceItemName}
+                      {item.isBlend
+                        ? item.ingredients.map((line) => (
+                            <div key={line.rawIngredientId}>
+                              {line.name}{" "}
+                              <span className="font-mono text-xs text-parang-subtle">
+                                {line.quantity} {line.unit}
+                              </span>
+                            </div>
+                          ))
+                        : item.sourceItemName}
                     </td>
                     <td className="px-6 py-4 font-mono text-parang-text whitespace-nowrap">
                       {item.packSize} {item.baseUnit}

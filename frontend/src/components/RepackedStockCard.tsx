@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { MoreVertical, Pencil, Trash2 } from "lucide-react";
 import { PackedStock } from "../types/packedStock";
 import { InStockBadge } from "./StatusBadge";
+import { derivePackedStockCost, packedStockClassification } from "../utils/packedStockCost";
 
 function formatDateTime(iso?: string | null) {
   if (!iso) return "—";
@@ -15,24 +16,6 @@ function formatDateTime(iso?: string | null) {
 
 function formatRupiah(value: number) {
   return `Rp ${Math.round(value).toLocaleString("id-ID")}`;
-}
-
-/** Cost per weightUnit (e.g. per gram) and per pack, both derived
- * from the source ingredient's real purchase cost basis
- * (hargaBeli / stok — a repack doesn't re-price anything, it's just
- * a portioning of the same purchased material) — not the Stock
- * List's planned reference price. Per-unit is what actually flows
- * into Prep Log and Product COGS downstream; per-pack is shown too
- * since that's the more intuitive "what's this pack worth" number.
- * Both null (shown as "—") until the source ingredient has actually
- * been purchased at least once. */
-function deriveCost(
-  packedStock: PackedStock
-): { perUnit: number; perPack: number } | null {
-  const source = packedStock.sourceIngredient;
-  if (!source?.hargaBeli || !source.stok) return null;
-  const perUnit = source.hargaBeli / source.stok;
-  return { perUnit, perPack: perUnit * packedStock.weightPerPack };
 }
 
 interface RepackedStockCardProps {
@@ -50,7 +33,8 @@ export default function RepackedStockCard({
 }: RepackedStockCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const cost = deriveCost(packedStock);
+  const cost = derivePackedStockCost(packedStock);
+  const blend = (packedStock.ingredients?.length ?? 0) > 1 ? packedStock.ingredients! : null;
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -71,17 +55,20 @@ export default function RepackedStockCard({
         <h3 className="font-bold text-parang-text">{packedStock.packName}</h3>
         <InStockBadge inStock={packedStock.stok > 0} />
       </div>
-      {/* Inventory Type / Category off the source item's linked
+      {/* Inventory Type / Category off the source items' linked
           InventoryCategory — the same pair Stock List's first two
-          columns show, rather than the legacy free-text strings. */}
+          columns show, combined across a blend. */}
       <p className="text-sm text-parang-subtle mb-4 truncate">
-        {[
-          packedStock.sourceIngredient?.inventoryCategory?.inventoryType,
-          packedStock.sourceIngredient?.inventoryCategory?.name,
-        ]
-          .filter(Boolean)
-          .join(" / ") || "—"}
+        {packedStockClassification(packedStock)}
       </p>
+      {blend && (
+        <p className="-mt-3 mb-4 text-xs text-parang-subtle truncate">
+          Blend:{" "}
+          {blend
+            .map((part) => `${part.rawIngredient.namaBahan} ${part.quantityPerPack} ${part.rawIngredient.satuan}`)
+            .join(" + ")}
+        </p>
+      )}
 
       <div className="grid grid-cols-2 gap-2 text-xs mb-3 pb-3 border-b border-parang-divider">
         <div>

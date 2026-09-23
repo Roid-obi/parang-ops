@@ -16,6 +16,20 @@ export interface PackedStock {
     hargaBeli?: number | null;
     stok?: number;
   };
+  /** What this run was actually cut from, frozen at packing time — one
+   * line for a plain repack, several for a blend. Each source carries
+   * its LIVE hargaBeli/stok for the same cost preview as above. */
+  ingredients?: {
+    quantityPerPack: number;
+    rawIngredient: {
+      id: string;
+      namaBahan: string;
+      satuan: string;
+      hargaBeli?: number | null;
+      stok?: number;
+      inventoryCategory?: { inventoryType: string; name: string } | null;
+    };
+  }[];
   packName: string;
   weightPerPack: number;
   weightUnit: string;

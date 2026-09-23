@@ -60,13 +60,35 @@ function ingredientToForm(ingredient: RawIngredient): NewIngredientForm {
 /** Base Unit options — the fine-grained unit Repacked Stock, Repacked
  * Items, and Products all draw from. These are the built-in defaults;
  * users can extend either list from the dropdown itself (see
- * UnitSelect / CUSTOM_UNIT_KEYS below). */
-const BASE_UNITS = ["gram", "kg", "mL", "L", "pcs"];
+ * UnitSelect / CUSTOM_UNIT_KEYS below). "buah" is here alongside the
+ * metric units to match the Import Stock List template's own Base Unit
+ * dropdown (gram, mL, pcs, buah). */
+const BASE_UNITS = ["gram", "kg", "mL", "L", "pcs", "buah"];
 
 /** Purchase Unit options — how this item is actually bought, a
  * different kind of unit than Base Unit (a container/count, not a
- * weight/volume). */
-const PURCHASE_UNITS = ["pack", "box", "sack", "carton", "unit"];
+ * weight/volume). Extended with the kemasan units actually used in
+ * Kopi Parang's real stock tracking (galon, botol, drigen, krat,
+ * tabung, lusin, roll, batch, slop, karton, ons) so day-to-day entry
+ * doesn't require "add new unit" for units already in daily use. */
+const PURCHASE_UNITS = [
+  "pack",
+  "box",
+  "sack",
+  "carton",
+  "unit",
+  "galon",
+  "botol",
+  "drigen",
+  "krat",
+  "tabung",
+  "lusin",
+  "roll",
+  "batch",
+  "slop",
+  "karton",
+  "ons",
+];
 
 /** User-added units live in localStorage rather than a new table: they
  * are a per-device convenience list for these two dropdowns only —
