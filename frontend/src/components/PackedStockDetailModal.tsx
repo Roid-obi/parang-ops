@@ -5,6 +5,7 @@ import { InStockBadge } from "./StatusBadge";
 import UsageHistoryPanel from "./UsageHistoryPanel";
 import { fetchPackedStockUsageHistory } from "../api/packedStock";
 import { UsageHistoryEntry } from "../types/rawIngredientStock";
+import { derivePackedStockCost } from "../utils/packedStockCost";
 
 function formatDateTime(iso?: string | null) {
   if (!iso) return "—";
@@ -19,22 +20,6 @@ function formatDateTime(iso?: string | null) {
 
 function formatRupiah(value: number) {
   return `Rp ${Math.round(value).toLocaleString("id-ID")}`;
-}
-
-/** Unit cost (per weightUnit) and cost per pack, both derived from the
- * source ingredient's real purchase cost basis (hargaBeli / stok) —
- * not the Stock List's planned reference price. A repack doesn't
- * re-price anything, so this is exactly what Prep Log and Product
- * both use when this pack is consumed downstream — showing it here
- * too means the actual per-unit price is knowable at every stage, not
- * just hidden until a Product's COGS preview. Null (shown as "—")
- * until the source ingredient has actually been purchased at least
- * once via Stock Purchase. */
-function deriveCost(packedStock: PackedStock): { perUnit: number; perPack: number } | null {
-  const source = packedStock.sourceIngredient;
-  if (!source?.hargaBeli || !source.stok) return null;
-  const perUnit = source.hargaBeli / source.stok;
-  return { perUnit, perPack: perUnit * packedStock.weightPerPack };
 }
 
 interface PackedStockDetailModalProps {
@@ -53,7 +38,10 @@ export default function PackedStockDetailModal({
   onEdit,
   onDelete,
 }: PackedStockDetailModalProps) {
-  const cost = deriveCost(packedStock);
+  // Same figure Prep Log and Product use when this pack is consumed —
+  // see derivePackedStockCost.
+  const cost = derivePackedStockCost(packedStock);
+  const blend = (packedStock.ingredients?.length ?? 0) > 1 ? packedStock.ingredients! : null;
   const [history, setHistory] = useState<UsageHistoryEntry[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
 
@@ -98,8 +86,17 @@ export default function PackedStockDetailModal({
 
           <div className="grid grid-cols-2 gap-x-6 gap-y-4">
             <Detail
-              label="Source Ingredient"
-              value={packedStock.sourceIngredient?.namaBahan || "—"}
+              label={blend ? "Source Ingredients" : "Source Ingredient"}
+              value={
+                blend
+                  ? blend
+                      .map(
+                        (part) =>
+                          `${part.rawIngredient.namaBahan} ${part.quantityPerPack} ${part.rawIngredient.satuan}`
+                      )
+                      .join(" + ")
+                  : packedStock.sourceIngredient?.namaBahan || "—"
+              }
             />
             <Detail label="Stock Qty" value={`${packedStock.stok} pack(s)`} mono />
             <Detail

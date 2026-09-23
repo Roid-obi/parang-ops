@@ -63,18 +63,24 @@ async function main() {
   const rawMilk = await upsertRaw("Fresh Milk", "ml", invCatDairy.id);
   const rawVanilla = await upsertRaw("Vanilla Syrup Base", "ml", invCatSyrup.id);
 
-  async function upsertRepacked(name: string, rawId: string, packSize: number) {
+  async function upsertRepacked(name: string, rawId: string, packSize: number, packUnit: string) {
     let ri = await prisma.repackedItem.findFirst({ where: { name, sourceIngredientId: rawId, packSize } });
     if (!ri) {
       ri = await prisma.repackedItem.create({
-        data: { name, sourceIngredientId: rawId, packSize }
+        data: {
+          name,
+          sourceIngredientId: rawId,
+          packSize,
+          packUnit,
+          ingredients: { create: { rawIngredientId: rawId, quantity: packSize } },
+        }
       });
     }
     return ri;
   }
-  const repArabica500 = await upsertRepacked("Arabica 500g", rawArabica.id, 500);
-  const repMilk1L = await upsertRepacked("Milk 1L", rawMilk.id, 1000);
-  const repVanilla1L = await upsertRepacked("Vanilla Base 1L", rawVanilla.id, 1000);
+  const repArabica500 = await upsertRepacked("Arabica 500g", rawArabica.id, 500, "g");
+  const repMilk1L = await upsertRepacked("Milk 1L", rawMilk.id, 1000, "ml");
+  const repVanilla1L = await upsertRepacked("Vanilla Base 1L", rawVanilla.id, 1000, "ml");
 
   async function upsertPrepItem(name: string, catId: string, repackedId: string) {
     let pi = await prisma.prepItem.findUnique({ where: { prepCategoryId_name: { prepCategoryId: catId, name } } });

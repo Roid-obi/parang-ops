@@ -73,22 +73,93 @@ export function stockItemCosts(item: StockItemCostInput | null | undefined): Cos
 /* Level 2 — Repacked Items                                            */
 /* ------------------------------------------------------------------ */
 
+/** The Stock List fields every cost figure above is derived from —
+ * spread into a Prisma `select` wherever a cost is computed. */
+export const STOCK_COST_SELECT = {
+  stok: true,
+  pricePerUnit: true,
+  planningUnit: true,
+  weightPerPack: true,
+  hargaBeli: true,
+} as const;
+
+/** A Repacked Item's composition, as selected for costing. Include it
+ * as `ingredients: REPACK_COMPOSITION_COST_SELECT` next to
+ * `sourceIngredient` — without it a blend is costed as if it were all
+ * its primary source. */
+export const REPACK_COMPOSITION_COST_SELECT = {
+  orderBy: { position: "asc" },
+  select: { quantity: true, rawIngredient: { select: STOCK_COST_SELECT } },
+} as const;
+
 type RepackedItemCostInput = {
   packSize: number;
   sourceIngredient: StockItemCostInput | null | undefined;
+  ingredients?: { quantity: number; rawIngredient: StockItemCostInput | null | undefined }[];
 };
 
 /**
- * A Repacked Item's cost PER PACK — its source item's base-unit cost
- * times the pack size. A repack doesn't transform or re-price
- * anything; it only re-portions, so the arithmetic really is this
- * simple and there is nothing to store.
+ * What one pack of a Repacked Item is made of. Items saved before
+ * blends existed (or loaded without their `ingredients`) fall back to
+ * "all of it is the primary source", which is exactly what they were.
+ */
+export function repackComposition<T>(item: {
+  packSize: number;
+  sourceIngredient: T;
+  ingredients?: { quantity: number; rawIngredient: T }[];
+}): { quantity: number; rawIngredient: T }[] {
+  if (item.ingredients && item.ingredients.length > 0) return item.ingredients;
+  return [{ quantity: item.packSize, rawIngredient: item.sourceIngredient }];
+}
+
+/**
+ * A Repacked Item's cost PER PACK — each composition line's base-unit
+ * cost times its quantity, summed. A repack doesn't transform or
+ * re-price anything; it only re-portions (and, for a blend, combines),
+ * so the arithmetic really is this simple and there is nothing to store.
  */
 export function repackedItemCosts(item: RepackedItemCostInput): CostPair {
-  const source = stockItemCosts(item.sourceIngredient);
+  let reference = 0;
+  let current = 0;
+  for (const line of repackComposition(item)) {
+    const source = stockItemCosts(line.rawIngredient);
+    reference += source.reference * line.quantity;
+    current += source.current * line.quantity;
+  }
+  return { reference, current };
+}
+
+type PackedStockCostInput = {
+  weightPerPack: number;
+  sourceIngredient: StockItemCostInput | null | undefined;
+  ingredients?: { quantityPerPack: number; rawIngredient: StockItemCostInput | null | undefined }[];
+};
+
+/**
+ * A repacking run's cost per unit of its OWN weightUnit (Rp per gram,
+ * Rp per mL) — what a Product/Prep Log line consuming "30 g" of it
+ * multiplies by. It's the run's frozen composition (PackedStockIngredient)
+ * priced at each component's live unit cost, spread over the pack's own
+ * weight — which works even when the pack unit differs from its
+ * sources' (100 g powder + 50 mL syrup sold as a "150 g" pack). Runs
+ * with no snapshot fall back to their one source's unit cost, which is
+ * what they always were.
+ */
+export function packedStockCosts(packed: PackedStockCostInput): CostPair {
+  const parts = packed.ingredients ?? [];
+  if (parts.length === 0 || packed.weightPerPack <= 0) {
+    return stockItemCosts(packed.sourceIngredient);
+  }
+  let reference = 0;
+  let current = 0;
+  for (const part of parts) {
+    const source = stockItemCosts(part.rawIngredient);
+    reference += source.reference * part.quantityPerPack;
+    current += source.current * part.quantityPerPack;
+  }
   return {
-    reference: source.reference * item.packSize,
-    current: source.current * item.packSize,
+    reference: reference / packed.weightPerPack,
+    current: current / packed.weightPerPack,
   };
 }
 

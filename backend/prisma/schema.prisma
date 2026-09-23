@@ -301,6 +301,11 @@ model RawIngredient {
   /// Master Data › Repacked Items definitions cut from this item —
   /// see the RepackedItem model's own comment.
   repackedItems             RepackedItem[]
+  /// Every Repacked Item composition line (plain or blend) that draws
+  /// on this item — see RepackedItemIngredient.
+  repackedItemUses          RepackedItemIngredient[]
+  /// Per-run composition snapshots — see PackedStockIngredient.
+  packedStockUses           PackedStockIngredient[]
   prepItemUses              PrepItemIngredient[]
   preparationLogIngredients PreparationLogIngredient[]
   menuIngredients           MenuIngredient[]
@@ -840,12 +845,39 @@ model PackedStock {
   createdAt          DateTime      @default(now()) @map("created_at")
   updatedAt          DateTime      @updatedAt @map("updated_at")
 
+  /// What this run was actually cut from — see PackedStockIngredient.
+  ingredients               PackedStockIngredient[]
   menuIngredients           MenuIngredient[]
   preparationLogIngredients PreparationLogIngredient[]
   transactionIngredients    TransactionIngredient[]
   InventoryAdjustment       InventoryAdjustment[]
 
   @@map("packed_stocks")
+}
+
+/// The composition a single repacking RUN was actually cut from, frozen
+/// at creation — one row per Stock List item it drew on (one row for a
+/// plain repack, several for a blend like "Mix Bean"). Same "snapshot,
+/// don't recompute" rule as PackedStock.costPerPack: the Repacked Item
+/// definition can be re-composed later, and deleting an old run must
+/// restore exactly what THAT run took from each source, not what the
+/// definition says today.
+model PackedStockIngredient {
+  id              String        @id @default(uuid())
+  packedStock     PackedStock   @relation(fields: [packedStockId], references: [id], onDelete: Cascade)
+  packedStockId   String        @map("packed_stock_id")
+  rawIngredient   RawIngredient @relation(fields: [rawIngredientId], references: [id], onDelete: Restrict)
+  rawIngredientId String        @map("raw_ingredient_id")
+  /// Amount of this source in ONE pack, in its Base Unit.
+  quantityPerPack Float         @map("quantity_per_pack")
+  /// Rp this source contributed to ONE pack at packing time — its share
+  /// of PackedStock.costPerPack, deducted from (and restored to) this
+  /// source's hargaBeli.
+  costPerPack     Int           @default(0) @map("cost_per_pack")
+  position        Int           @default(0)
+
+  @@unique([packedStockId, rawIngredientId])
+  @@map("packed_stock_ingredients")
 }
 
 // ==========================================
@@ -872,9 +904,19 @@ model PackedStock {
 model RepackedItem {
   id                 String         @id @default(uuid())
   name               String
+  /// The PRIMARY source — the first composition line, re-derived from
+  /// `ingredients` on every save. It's what the stock code and the
+  /// single-source callers still read; Inventory Type/Category are the
+  /// union of ALL lines' (see repackedItemController).
   sourceIngredient   RawIngredient  @relation(fields: [sourceIngredientId], references: [id], onDelete: Restrict)
   sourceIngredientId String         @map("source_ingredient_id")
+  /// Size of one pack, in `packUnit`. With one ingredient it's that
+  /// ingredient's amount in its Base Unit (derived on save); a blend's
+  /// is entered by hand, since its lines can mix units (100 g powder +
+  /// 50 mL syrup). It's what a repacking run stores as
+  /// weightPerPack/weightUnit, and what recipes consume against.
   packSize           Float          @map("pack_size")
+  packUnit           String         @map("pack_unit")
   status             CategoryStatus @default(ACTIVE)
   createdAt          DateTime       @default(now()) @map("created_at")
   updatedAt          DateTime       @updatedAt @map("updated_at")
@@ -886,6 +928,9 @@ model RepackedItem {
   /// enforced explicitly in deleteRepackedItem instead of by the
   /// database — otherwise deleting one would silently orphan its
   /// history rather than refusing. Deactivate it instead.
+  /// What one pack is made of — one line for a plain repack, several
+  /// for a blend (Arabica 100 g + Indonesia 100 g = Mix Bean 200 g).
+  ingredients            RepackedItemIngredient[]
   packedStocks           PackedStock[]
   prepItemUses           PrepItemIngredient[]
   menuIngredients        MenuIngredient[]
@@ -897,6 +942,24 @@ model RepackedItem {
   // the same source.
   @@unique([sourceIngredientId, name])
   @@map("repacked_items")
+}
+
+/// One composition line of a Repacked Item: how much of a Stock List
+/// item goes into ONE pack, in that item's own Base Unit. Lines of one
+/// item may use different units — packSize/packUnit is entered
+/// separately rather than summed from these.
+model RepackedItemIngredient {
+  id              String        @id @default(uuid())
+  repackedItem    RepackedItem  @relation(fields: [repackedItemId], references: [id], onDelete: Cascade)
+  repackedItemId  String        @map("repacked_item_id")
+  rawIngredient   RawIngredient @relation(fields: [rawIngredientId], references: [id], onDelete: Restrict)
+  rawIngredientId String        @map("raw_ingredient_id")
+  /// Amount per pack, in the source's Base Unit.
+  quantity        Float
+  position        Int           @default(0)
+
+  @@unique([repackedItemId, rawIngredientId])
+  @@map("repacked_item_ingredients")
 }
 
 // ==========================================

@@ -64,7 +64,14 @@ export default function NewPackedStockModal({
 
   const qty = Number(form.qty) || 0;
   const totalWeight = selected ? qty * selected.packSize : 0;
-  const notEnoughStock = Boolean(selected && totalWeight > selected.sourceStok);
+  // What this run takes from each source — one line for a plain repack,
+  // several for a blend.
+  const usage = (selected?.ingredients ?? []).map((line) => ({
+    ...line,
+    needed: qty * line.quantity,
+  }));
+  const shortages = usage.filter((line) => line.needed > line.stok);
+  const notEnoughStock = shortages.length > 0;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -78,7 +85,9 @@ export default function NewPackedStockModal({
     }
     if (selected && notEnoughStock) {
       setError(
-        `Not enough stock: only ${selected.sourceStok} ${selected.baseUnit} of "${selected.sourceItemName}" available.`
+        `Not enough stock: ${shortages
+          .map((line) => `only ${line.stok} ${line.unit} of "${line.name}" available`)
+          .join("; ")}.`
       );
       return;
     }
@@ -157,7 +166,10 @@ export default function NewPackedStockModal({
           )}
 
           <div className="grid grid-cols-[1fr_180px_140px] gap-4">
-            <Field label="Source Stock Item" hint="From the repacked item — not editable here.">
+            <Field
+              label={selected?.isBlend ? "Source Stock Items" : "Source Stock Item"}
+              hint="From the repacked item — not editable here."
+            >
               <input
                 type="text"
                 readOnly
@@ -197,17 +209,20 @@ export default function NewPackedStockModal({
           </div>
 
           {selected && totalWeight > 0 && (
-            <p
-              className={`text-xs rounded-md px-3 py-2 ${
+            <div
+              className={`text-xs rounded-md px-3 py-2 space-y-0.5 ${
                 notEnoughStock
                   ? "text-status-low bg-status-lowBg"
                   : "text-parang-subtle bg-info-container"
               }`}
             >
-              This will use {totalWeight.toLocaleString("id-ID")} {selected.baseUnit} of "
-              {selected.sourceItemName}" ({selected.sourceStok.toLocaleString("id-ID")}{" "}
-              {selected.baseUnit} currently available).
-            </p>
+              {usage.map((line) => (
+                <p key={line.rawIngredientId}>
+                  This will use {line.needed.toLocaleString("id-ID")} {line.unit} of "{line.name}" (
+                  {line.stok.toLocaleString("id-ID")} {line.unit} currently available).
+                </p>
+              ))}
+            </div>
           )}
 
           <div className="grid grid-cols-2 gap-4">

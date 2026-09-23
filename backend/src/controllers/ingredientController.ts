@@ -852,8 +852,16 @@ export async function getIngredientUsageHistory(req: Request, res: Response) {
       // PURCHASE or ADJUSTMENT) — so without reading PackedStock rows
       // directly here, this consumption would be invisible on the
       // ingredient's own usage history despite really having happened.
+      // A blend draws on several sources, so this goes through the run's
+      // composition snapshot rather than its primary source alone.
       prisma.packedStock.findMany({
-        where: { sourceIngredientId: rawIngredientId },
+        where: {
+          OR: [
+            { ingredients: { some: { rawIngredientId } } },
+            { sourceIngredientId: rawIngredientId, ingredients: { none: {} } },
+          ],
+        },
+        include: { ingredients: { where: { rawIngredientId } } },
         orderBy: { packedAt: "desc" },
         take: limit,
       }),
@@ -905,7 +913,10 @@ export async function getIngredientUsageHistory(req: Request, res: Response) {
         };
       }),
       ...repackUsages.map((ru) => {
-        const quantity = ru.stok * ru.weightPerPack;
+        // This item's own share of each pack — the whole pack unless the
+        // run was a blend.
+        const perPack = ru.ingredients[0]?.quantityPerPack ?? ru.weightPerPack;
+        const quantity = ru.stok * perPack;
         return {
           kind: "REPACK_CONSUMPTION" as const,
           date: ru.packedAt,

@@ -1,6 +1,7 @@
 import { Prisma, RawIngredientCostGroup, IngredientSourceType } from "@prisma/client";
 import { derivePrepStockHealth } from "./stockStatus";
 import { unitCostOf, preparedUnitCostOf } from "./recipeCost";
+import { packedStockCosts, repackComposition } from "./costing";
 
 type TxClient = Prisma.TransactionClient;
 
@@ -36,9 +37,12 @@ export interface TransactionEffectResult {
  *  - PACKED: the menu quantity is in the pack's own weightUnit (e.g.
  *    "30 mL of Milk"), converted here to a fractional-pack amount
  *    (quantity / weightPerPack) to decrement PackedStock.stok. Cost
- *    comes from the pack's source RawIngredient's current unit cost —
+ *    comes from the pack's source RawIngredient(s)' current unit cost
+ *    (packedStockCosts — a blend weighs each source by its share) —
  *    a repack doesn't re-price anything, so this is the same cost a
  *    Menu ingredient row shows in the modal's live preview.
+ *  - REPACKED: the quantity is in packs; every source in the Repacked
+ *    Item's composition is drawn down by its own share of those packs.
  *  - PREPARED: unchanged — decrements the PreparedIngredient's own
  *    stock and weighted-average cost basis.
  * This is what makes "a sale reaches through a packed or prepared
@@ -101,20 +105,31 @@ export async function applyTransactionEffect(
     } else if (mi.sourceType === "REPACKED" && mi.repackedItemId) {
       const repacked = await tx.repackedItem.findUnique({
         where: { id: mi.repackedItemId },
-        include: { sourceIngredient: true },
+        include: {
+          sourceIngredient: true,
+          ingredients: { orderBy: { position: "asc" }, include: { rawIngredient: true } },
+        },
       });
       if (!repacked) continue;
 
-      const costAtUse = Math.round(unitCostOf(repacked.sourceIngredient) * repacked.packSize * consumed);
-      const rawConsumed = repacked.packSize * consumed;
-      const newStok = Math.max(0, repacked.sourceIngredient.stok - rawConsumed);
+      // `consumed` is in packs; a blend draws each of its sources down
+      // by that source's own share of the pack.
+      let rawCost = 0;
+      for (const part of repackComposition(repacked)) {
+        const raw = part.rawIngredient;
+        const rawConsumed = part.quantity * consumed;
+        rawCost += unitCostOf(raw) * rawConsumed;
+        const newStok = Math.max(0, raw.stok - rawConsumed);
 
-      await tx.rawIngredient.update({
-        where: { id: repacked.sourceIngredient.id },
-        data: { stok: newStok },
-      });
+        await tx.rawIngredient.update({
+          where: { id: raw.id },
+          data: { stok: newStok },
+        });
 
-      if (newStok <= repacked.sourceIngredient.lowStockThreshold) anyLow = true;
+        if (newStok <= raw.lowStockThreshold) anyLow = true;
+      }
+
+      const costAtUse = Math.round(rawCost);
       totalCogs += costAtUse;
       breakdown.push({
         sourceType: "REPACKED",
@@ -129,11 +144,11 @@ export async function applyTransactionEffect(
     } else if (mi.sourceType === "PACKED" && mi.packedStockId) {
       const packedStock = await tx.packedStock.findUnique({
         where: { id: mi.packedStockId },
-        include: { sourceIngredient: true },
+        include: { sourceIngredient: true, ingredients: { include: { rawIngredient: true } } },
       });
       if (!packedStock) continue;
 
-      const costAtUse = Math.round(unitCostOf(packedStock.sourceIngredient) * consumed);
+      const costAtUse = Math.round(packedStockCosts(packedStock).current * consumed);
       const packsConsumed = consumed / packedStock.weightPerPack;
       const newStok = Math.max(0, packedStock.stok - packsConsumed);
 
