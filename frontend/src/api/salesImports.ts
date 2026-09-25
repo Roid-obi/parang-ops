@@ -65,9 +65,10 @@ const INDONESIAN_MONTHS: Record<string, number> = {
 };
 
 function parseIndonesianDate(str: string): Date {
-  const parts = str.trim().split(/\s+/);
-  if (parts.length !== 3) throw new Error(`Unrecognized date format: "${str}"`);
-  const [day, monthName, year] = parts;
+  // Newer Majoo exports append a time, e.g. "01 September 2026, 00:00" — only the date part matters.
+  const match = str.trim().match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})(?:,?\s+\d{1,2}[:.]\d{2}(?:[:.]\d{2})?)?$/);
+  if (!match) throw new Error(`Unrecognized date format: "${str}"`);
+  const [, day, monthName, year] = match;
   const month = INDONESIAN_MONTHS[monthName.toLowerCase()];
   if (month === undefined) throw new Error(`Unrecognized Indonesian month name: "${monthName}"`);
   return new Date(Date.UTC(Number(year), month, Number(day)));
