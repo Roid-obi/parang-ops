@@ -231,7 +231,7 @@ const PREP_ITEM_INCLUDE = {
   // Product recipe line stores that pool's id, so exposing it here
   // lets the Create Product modal offer Prep Items directly instead of
   // going through Preparation Log.
-  prepStock: { select: { id: true } },
+  prepStock: { select: { id: true, stok: true, totalCostBasis: true, satuan: true } },
   ingredients: {
     include: {
       repackedItem: {
@@ -266,6 +266,57 @@ const PREP_ITEM_INCLUDE = {
           hargaBeli: true,
         },
       },
+      sourcePrepItem: {
+        select: {
+          id: true,
+          name: true,
+          expectedOutputQty: true,
+          expectedOutputUnit: true,
+          prepStock: {
+            select: {
+              id: true,
+              stok: true,
+              satuan: true,
+              totalCostBasis: true,
+            },
+          },
+          ingredients: {
+            include: {
+              repackedItem: {
+                select: {
+                  id: true,
+                  name: true,
+                  packSize: true,
+                  packUnit: true,
+                  sourceIngredient: {
+                    select: {
+                      satuan: true,
+                      stok: true,
+                      pricePerUnit: true,
+                      planningUnit: true,
+                      weightPerPack: true,
+                      hargaBeli: true,
+                    },
+                  },
+                  ingredients: REPACK_COMPOSITION_COST_SELECT,
+                },
+              },
+              rawIngredient: {
+                select: {
+                  id: true,
+                  namaBahan: true,
+                  satuan: true,
+                  stok: true,
+                  pricePerUnit: true,
+                  planningUnit: true,
+                  weightPerPack: true,
+                  hargaBeli: true,
+                },
+              },
+            },
+          },
+        },
+      },
     },
   },
 } as const;
@@ -277,7 +328,7 @@ const PREP_ITEM_INCLUDE = {
  */
 function serializePrepItem(item: any) {
   const ingredients = item.ingredients.map((line: any) => {
-    if (line.sourceType === "RAW" || (!line.repackedItem && line.rawIngredient)) {
+    if (line.sourceType === "RAW" || (!line.repackedItem && !line.sourcePrepItem && line.rawIngredient)) {
       const raw = line.rawIngredient;
       const cost = stockItemCosts(raw);
       const qty = line.quantity ?? 1;
@@ -286,11 +337,33 @@ function serializePrepItem(item: any) {
         sourceType: "RAW" as const,
         rawIngredientId: raw?.id ?? null,
         repackedItemId: null,
+        sourcePrepItemId: null,
         name: raw?.namaBahan ?? "Unknown Item",
         qty,
         unit: raw?.satuan ?? "",
         referenceCost: cost.reference * qty,
         currentCost: cost.current * qty,
+      };
+    } else if (line.sourceType === "PREP" || line.sourcePrepItem) {
+      const prep = line.sourcePrepItem;
+      const qty = line.quantity ?? 1;
+      const subCosts = prep ? prepItemCosts(prep) : { costPerBaseUnit: 0, referenceCostPerBaseUnit: 0 };
+      let referenceUnitCost = subCosts.referenceCostPerBaseUnit;
+      let currentUnitCost = subCosts.costPerBaseUnit;
+      if (prep?.prepStock && prep.prepStock.stok > 0 && prep.prepStock.totalCostBasis > 0) {
+        currentUnitCost = prep.prepStock.totalCostBasis / prep.prepStock.stok;
+      }
+      return {
+        id: line.id,
+        sourceType: "PREP" as const,
+        sourcePrepItemId: prep?.id ?? null,
+        repackedItemId: null,
+        rawIngredientId: null,
+        name: prep?.name ?? "Unknown Prep Item",
+        qty,
+        unit: prep?.expectedOutputUnit ?? prep?.prepStock?.satuan ?? "unit",
+        referenceCost: referenceUnitCost * qty,
+        currentCost: currentUnitCost * qty,
       };
     } else {
       const repacked = line.repackedItem;
@@ -301,6 +374,7 @@ function serializePrepItem(item: any) {
         sourceType: "REPACKED" as const,
         repackedItemId: repacked?.id ?? null,
         rawIngredientId: null,
+        sourcePrepItemId: null,
         name: repacked?.name ?? "Unknown Repack",
         qty: (repacked?.packSize ?? 0) * packs,
         packCount: packs,
@@ -312,7 +386,7 @@ function serializePrepItem(item: any) {
     }
   });
 
-  // Level 3: the whole recipe costed from its Repacked Item and Raw Ingredient lines.
+  // Level 3: the whole recipe costed from its Repacked Item, Raw Ingredient, and Prep Item lines.
   const costs = prepItemCosts(item);
 
   return {
@@ -349,6 +423,8 @@ export async function getPrepItems(req: Request, res: Response) {
           { name: { contains: search, mode: "insensitive" } },
           { prepCategory: { name: { contains: search, mode: "insensitive" } } },
           { ingredients: { some: { repackedItem: { name: { contains: search, mode: "insensitive" } } } } },
+          { ingredients: { some: { rawIngredient: { namaBahan: { contains: search, mode: "insensitive" } } } } },
+          { ingredients: { some: { sourcePrepItem: { name: { contains: search, mode: "insensitive" } } } } },
         ],
       });
     }
@@ -454,13 +530,46 @@ export async function getPrepItemFilterOptions(_req: Request, res: Response) {
 }
 
 interface PrepItemIngredientInput {
-  sourceType?: "REPACKED" | "RAW";
+  sourceType?: "REPACKED" | "RAW" | "PREP";
   repackedItemId?: string | null;
   rawIngredientId?: string | null;
+  sourcePrepItemId?: string | null;
   quantity?: number;
 }
 
-async function validatePrepItem(body: any) {
+async function wouldCreateCycle(targetPrepItemId: string, candidateSourcePrepItemId: string): Promise<boolean> {
+  if (targetPrepItemId === candidateSourcePrepItemId) return true;
+  const visited = new Set<string>();
+  const queue = [candidateSourcePrepItemId];
+  while (queue.length > 0) {
+    const currentId = queue.shift()!;
+    if (currentId === targetPrepItemId) return true;
+    if (visited.has(currentId)) continue;
+    visited.add(currentId);
+
+    const currentItem = await prisma.prepItem.findUnique({
+      where: { id: currentId },
+      select: {
+        ingredients: {
+          where: { sourceType: "PREP" },
+          select: { sourcePrepItemId: true },
+        },
+      },
+    });
+
+    if (currentItem) {
+      for (const ing of currentItem.ingredients) {
+        if (ing.sourcePrepItemId) {
+          if (ing.sourcePrepItemId === targetPrepItemId) return true;
+          queue.push(ing.sourcePrepItemId);
+        }
+      }
+    }
+  }
+  return false;
+}
+
+async function validatePrepItem(body: any, editingPrepItemId?: string) {
   const name = String(body.name ?? "").trim();
   const prepCategoryId = body.prepCategoryId ?? "";
 
@@ -480,17 +589,19 @@ async function validatePrepItem(body: any) {
   if (rawIngredientsList.length === 0) return { error: "Pick at least one source ingredient" };
 
   const parsedIngredients: {
-    sourceType: "REPACKED" | "RAW";
+    sourceType: "REPACKED" | "RAW" | "PREP";
     repackedItemId: string | null;
     rawIngredientId: string | null;
+    sourcePrepItemId: string | null;
     quantity: number;
   }[] = [];
 
   const seenRepacked = new Set<string>();
   const seenRaw = new Set<string>();
+  const seenPrep = new Set<string>();
 
   for (const ing of rawIngredientsList) {
-    const sourceType = ing.sourceType === "RAW" ? "RAW" : "REPACKED";
+    const sourceType = ing.sourceType === "RAW" ? "RAW" : ing.sourceType === "PREP" ? "PREP" : "REPACKED";
     const qty = Number(ing.quantity ?? 1);
     if (isNaN(qty) || qty <= 0) {
       return { error: "Ingredient quantity must be a positive number" };
@@ -505,6 +616,28 @@ async function validatePrepItem(body: any) {
         sourceType: "RAW",
         rawIngredientId: rawId,
         repackedItemId: null,
+        sourcePrepItemId: null,
+        quantity: qty,
+      });
+    } else if (sourceType === "PREP") {
+      const prepId = ing.sourcePrepItemId?.trim() ?? "";
+      if (!prepId) return { error: "Prep item ingredient is required for PREP source" };
+      if (editingPrepItemId && prepId === editingPrepItemId) {
+        return { error: "A prep item cannot use itself as an ingredient" };
+      }
+      if (seenPrep.has(prepId)) return { error: "The same prep item can't be added twice" };
+      if (editingPrepItemId) {
+        const isCycle = await wouldCreateCycle(editingPrepItemId, prepId);
+        if (isCycle) {
+          return { error: "Circular dependency detected: selecting this prep item would create a circular loop." };
+        }
+      }
+      seenPrep.add(prepId);
+      parsedIngredients.push({
+        sourceType: "PREP",
+        sourcePrepItemId: prepId,
+        repackedItemId: null,
+        rawIngredientId: null,
         quantity: qty,
       });
     } else {
@@ -516,6 +649,7 @@ async function validatePrepItem(body: any) {
         sourceType: "REPACKED",
         repackedItemId: repackedId,
         rawIngredientId: null,
+        sourcePrepItemId: null,
         quantity: qty,
       });
     }
@@ -543,6 +677,15 @@ async function validatePrepItem(body: any) {
     });
     if (foundRaw !== seenRaw.size) {
       return { error: "One or more stock list items no longer exist" };
+    }
+  }
+
+  if (seenPrep.size > 0) {
+    const foundPrep = await prisma.prepItem.count({
+      where: { id: { in: Array.from(seenPrep) } },
+    });
+    if (foundPrep !== seenPrep.size) {
+      return { error: "One or more prep items no longer exist" };
     }
   }
 
@@ -619,6 +762,7 @@ export async function createPrepItem(req: Request, res: Response) {
               sourceType: ing.sourceType,
               repackedItemId: ing.repackedItemId,
               rawIngredientId: ing.rawIngredientId,
+              sourcePrepItemId: ing.sourcePrepItemId,
               quantity: ing.quantity,
             })),
           },
@@ -658,15 +802,18 @@ export async function updatePrepItem(req: Request, res: Response) {
     const existing = await prisma.prepItem.findUnique({ where: { id: req.params.id } });
     if (!existing) return res.status(404).json({ message: "Prep item not found" });
 
-    const result = await validatePrepItem({
-      name: req.body.name ?? existing.name,
-      prepCategoryId: req.body.prepCategoryId ?? existing.prepCategoryId,
-      ingredients: req.body.ingredients,
-      repackedItemIds: req.body.repackedItemIds,
-      status: req.body.status ?? existing.status,
-      outputQty: req.body.outputQty ?? existing.expectedOutputQty,
-      outputUnit: req.body.outputUnit ?? existing.expectedOutputUnit,
-    });
+    const result = await validatePrepItem(
+      {
+        name: req.body.name ?? existing.name,
+        prepCategoryId: req.body.prepCategoryId ?? existing.prepCategoryId,
+        ingredients: req.body.ingredients,
+        repackedItemIds: req.body.repackedItemIds,
+        status: req.body.status ?? existing.status,
+        outputQty: req.body.outputQty ?? existing.expectedOutputQty,
+        outputUnit: req.body.outputUnit ?? existing.expectedOutputUnit,
+      },
+      existing.id
+    );
     if (result.error) return res.status(400).json({ message: result.error });
     const { name, prepCategoryId, ingredients, status, expectedOutputQty, expectedOutputUnit } = result.data!;
 
@@ -685,6 +832,7 @@ export async function updatePrepItem(req: Request, res: Response) {
               sourceType: ing.sourceType,
               repackedItemId: ing.repackedItemId,
               rawIngredientId: ing.rawIngredientId,
+              sourcePrepItemId: ing.sourcePrepItemId,
               quantity: ing.quantity,
             })),
           },
@@ -732,6 +880,15 @@ export async function deletePrepItem(req: Request, res: Response) {
     if (existing._count.prepLogs > 0) {
       return res.status(409).json({
         message: `Can't delete — "${existing.name}" has ${existing._count.prepLogs} prep log batch(es) behind it. Set it to Inactive instead.`,
+      });
+    }
+
+    const prepUsesCount = await prisma.prepItemIngredient.count({
+      where: { sourcePrepItemId: existing.id },
+    });
+    if (prepUsesCount > 0) {
+      return res.status(409).json({
+        message: `Can't delete — "${existing.name}" is used as an ingredient in ${prepUsesCount} other prep item recipe(s). Remove it there first.`,
       });
     }
 

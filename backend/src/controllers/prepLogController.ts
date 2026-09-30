@@ -52,14 +52,15 @@ async function resolveInputs(
   ingredients: any[]
 ) {
   const inputs: {
-    sourceType: "REPACKED" | "RAW";
+    sourceType: "REPACKED" | "RAW" | "PREP";
     packedStockId?: string;
     rawIngredientId?: string;
+    preparedIngredientId?: string;
     quantity: number;
   }[] = [];
 
   for (const item of ingredients) {
-    if (item.sourceType === "RAW" || (!item.repackedItem && item.rawIngredient)) {
+    if (item.sourceType === "RAW" || (!item.repackedItem && !item.sourcePrepItem && item.rawIngredient)) {
       const raw = item.rawIngredient;
       const needed = item.quantity ?? 1;
       const current = await tx.rawIngredient.findUnique({
@@ -74,6 +75,23 @@ async function resolveInputs(
       inputs.push({
         sourceType: "RAW",
         rawIngredientId: raw.id,
+        quantity: needed,
+      });
+    } else if (item.sourceType === "PREP" || item.sourcePrepItem) {
+      const prep = item.sourcePrepItem;
+      const needed = item.quantity ?? 1;
+      const current = await tx.preparedIngredient.findUnique({
+        where: { prepItemId: prep.id },
+        select: { id: true, name: true, satuan: true, stok: true },
+      });
+      if (!current || current.stok < needed) {
+        throw new Error(
+          `Not enough prep stock for "${prep.name}" — need ${needed} ${current?.satuan ?? prep.expectedOutputUnit ?? "unit"}, currently on hand: ${current?.stok ?? 0} ${current?.satuan ?? prep.expectedOutputUnit ?? "unit"}. Log a batch for "${prep.name}" first.`
+        );
+      }
+      inputs.push({
+        sourceType: "PREP",
+        preparedIngredientId: current.id,
         quantity: needed,
       });
     } else {
@@ -126,6 +144,13 @@ const logInclude = {
           satuan: true,
         },
       },
+      preparedIngredient: {
+        select: {
+          id: true,
+          name: true,
+          satuan: true,
+        },
+      },
     },
   },
   preparedIngredient: { select: { id: true, name: true, satuan: true, stok: true } },
@@ -154,17 +179,32 @@ function serializeLog(log: any) {
     createdAt: log.createdAt,
     updatedAt: log.updatedAt,
     ingredients: log.ingredients.map((li: any) => {
-      if (li.sourceType === "RAW" || (!li.packedStock && li.rawIngredient)) {
+      if (li.sourceType === "RAW" || (!li.packedStock && !li.preparedIngredient && li.rawIngredient)) {
         return {
           id: li.id,
           sourceType: "RAW",
           rawIngredientId: li.rawIngredientId,
           packedStockId: null,
+          preparedIngredientId: null,
           packName: null,
           namaBahan: li.rawIngredient?.namaBahan ?? "Unknown Item",
           quantity: li.quantity,
           weightPerPack: null,
           weightUnit: li.rawIngredient?.satuan ?? "",
+          costAtUse: li.costAtUse,
+        };
+      } else if (li.sourceType === "PREP" || li.preparedIngredient) {
+        return {
+          id: li.id,
+          sourceType: "PREP",
+          preparedIngredientId: li.preparedIngredientId,
+          packedStockId: null,
+          rawIngredientId: null,
+          packName: null,
+          namaBahan: li.preparedIngredient?.name ?? "Unknown Prep Item",
+          quantity: li.quantity,
+          weightPerPack: null,
+          weightUnit: li.preparedIngredient?.satuan ?? "",
           costAtUse: li.costAtUse,
         };
       } else {
@@ -173,6 +213,7 @@ function serializeLog(log: any) {
           sourceType: "REPACKED",
           packedStockId: li.packedStockId,
           rawIngredientId: null,
+          preparedIngredientId: null,
           packName: li.packedStock?.packName ?? "Unknown Pack",
           namaBahan: li.packedStock?.sourceIngredient?.namaBahan ?? "",
           quantity: li.quantity, // packs
@@ -289,6 +330,13 @@ export async function createPrepLog(req: Request, res: Response) {
                 satuan: true,
               },
             },
+            sourcePrepItem: {
+              select: {
+                id: true,
+                name: true,
+                expectedOutputUnit: true,
+              },
+            },
           },
         },
       },
@@ -324,6 +372,9 @@ export async function createPrepLog(req: Request, res: Response) {
       const costByRawId = new Map(
         breakdown.filter((b) => b.rawIngredientId).map((b) => [b.rawIngredientId!, b.costAtUse])
       );
+      const costByPreparedId = new Map(
+        breakdown.filter((b) => b.preparedIngredientId).map((b) => [b.preparedIngredientId!, b.costAtUse])
+      );
 
       await applyPreparedIngredientYield(tx, prepStock.id, outputQty, totalRawCost, 1);
 
@@ -344,10 +395,15 @@ export async function createPrepLog(req: Request, res: Response) {
               sourceType: row.sourceType,
               packedStockId: row.packedStockId ?? null,
               rawIngredientId: row.rawIngredientId ?? null,
+              preparedIngredientId: row.preparedIngredientId ?? null,
               quantity: row.quantity,
               costAtUse: (row.packedStockId
                 ? costByPackedStockId.get(row.packedStockId)
-                : costByRawId.get(row.rawIngredientId!)) ?? 0,
+                : row.rawIngredientId
+                ? costByRawId.get(row.rawIngredientId)
+                : row.preparedIngredientId
+                ? costByPreparedId.get(row.preparedIngredientId)
+                : 0) ?? 0,
             })),
           },
         },
@@ -396,6 +452,7 @@ export async function deletePrepLog(req: Request, res: Response) {
         sourceType: li.sourceType,
         packedStockId: li.packedStockId ?? undefined,
         rawIngredientId: li.rawIngredientId ?? undefined,
+        preparedIngredientId: li.preparedIngredientId ?? undefined,
         quantity: li.quantity,
       }));
       const { totalRawCost } = await applyPrepLogInputEffect(tx, oldInputs, -1);
