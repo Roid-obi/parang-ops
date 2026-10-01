@@ -134,6 +134,7 @@ function itemPayload(form: NewPrepItemForm) {
         sourceType: i.sourceType,
         repackedItemId: i.sourceType === "REPACKED" ? i.itemId : null,
         rawIngredientId: i.sourceType === "RAW" ? i.itemId : null,
+        sourcePrepItemId: i.sourceType === "PREP" ? i.itemId : null,
         quantity: Number(i.quantity) || 1,
       })),
     status: form.status,

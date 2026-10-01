@@ -9,6 +9,7 @@ import {
   stockItemCosts,
   REPACK_COMPOSITION_COST_SELECT,
 } from "../utils/costing";
+import { attachNestedPrepCosts } from "../utils/nestedPrepCosts";
 import { logActivity, diffFields } from "../utils/activityLog";
 
 const MENU_LOG_FIELDS = [
@@ -184,6 +185,14 @@ function computeWasteBuffer(
  * does NOT apply the Waste Buffer — a per-sale ingredient cost
  * snapshot isn't the place for a planning-side estimate).
  */
+/** Fills in nested Prep Item costs for every PREPARED line — call before serializeMenu. */
+export async function attachMenuPrepCosts(menus: any[]) {
+  await attachNestedPrepCosts(
+    prisma,
+    menus.flatMap((m) => m.ingredients.map((mi: any) => mi.preparedIngredient?.prepItem))
+  );
+}
+
 export function serializeMenu(menu: any) {
   const ingredients = menu.ingredients.map((mi: any) => {
     // Defensive: a recipe row can end up pointing at a source that no
@@ -455,6 +464,7 @@ export async function getMenus(req: Request, res: Response) {
       prisma.menu.findMany({ where, include: menuInclude }),
     ]);
 
+    await attachMenuPrepCosts([...pageItems, ...allMatching]);
     const items = pageItems.map(serializeMenu);
     const allSerialized = allMatching.map(serializeMenu);
     const avg = (values: number[]) =>
@@ -495,6 +505,7 @@ export async function getMenuById(req: Request, res: Response) {
       return res.status(404).json({ message: "Menu not found" });
     }
 
+    await attachMenuPrepCosts([menu]);
     res.json(serializeMenu(menu));
   } catch (error) {
     console.error("getMenuById error:", error);
@@ -572,6 +583,7 @@ export async function createMenu(req: Request, res: Response) {
       actorName: req.actorName,
     });
 
+    await attachMenuPrepCosts([menu]);
     res.status(201).json(serializeMenu(menu));
   } catch (error) {
     console.error("createMenu error:", error);
@@ -668,6 +680,7 @@ export async function updateMenu(req: Request, res: Response) {
       actorName: req.actorName,
     });
 
+    await attachMenuPrepCosts([menu]);
     res.json(serializeMenu(menu));
   } catch (error) {
     console.error("updateMenu error:", error);
