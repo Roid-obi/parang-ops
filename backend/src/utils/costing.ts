@@ -171,7 +171,7 @@ type PrepItemIngredientCostInput = {
   sourceType?: "REPACKED" | "RAW" | "PREP";
   repackedItem?: RepackedItemCostInput | null;
   rawIngredient?: StockItemCostInput | null;
-  sourcePrepItem?: PrepItemCostInput | null;
+  /** Set by attachNestedPrepCosts — nested recipes are costed there. */
   sourcePrepItemCosts?: Pick<PrepItemCosts, "costPerBaseUnit" | "referenceCostPerBaseUnit"> | null;
   quantity?: number;
 };
@@ -203,30 +203,23 @@ export interface PrepItemCosts {
  * A Prep Item's recipe cost, summed from its Repacked Item, Stock List,
  * and nested Prep Item lines, transitively from Stock List.
  */
-export function prepItemCosts(item: PrepItemCostInput, visited = new Set<any>()): PrepItemCosts {
+export function prepItemCosts(item: PrepItemCostInput): PrepItemCosts {
   let referenceCost = 0;
   let currentCost = 0;
   let outputQty = item.expectedOutputQty ?? 1;
 
   for (const line of item.ingredients) {
-    if (line.sourceType === "RAW" || (line.rawIngredient && !line.repackedItem && !line.sourcePrepItem)) {
+    if (line.sourceType === "RAW" || (line.rawIngredient && !line.repackedItem && line.sourceType !== "PREP")) {
       if (line.rawIngredient) {
         const source = stockItemCosts(line.rawIngredient);
         const qty = line.quantity ?? 1;
         referenceCost += source.reference * qty;
         currentCost += source.current * qty;
       }
-    } else if (line.sourceType === "PREP" || line.sourcePrepItem || line.sourcePrepItemCosts) {
+    } else if (line.sourceType === "PREP") {
       const qty = line.quantity ?? 1;
-      if (line.sourcePrepItemCosts) {
-        referenceCost += (line.sourcePrepItemCosts.referenceCostPerBaseUnit || 0) * qty;
-        currentCost += (line.sourcePrepItemCosts.costPerBaseUnit || 0) * qty;
-      } else if (line.sourcePrepItem && !visited.has(line.sourcePrepItem)) {
-        visited.add(line.sourcePrepItem);
-        const subCosts = prepItemCosts(line.sourcePrepItem, visited);
-        referenceCost += subCosts.referenceCostPerBaseUnit * qty;
-        currentCost += subCosts.costPerBaseUnit * qty;
-      }
+      referenceCost += (line.sourcePrepItemCosts?.referenceCostPerBaseUnit || 0) * qty;
+      currentCost += (line.sourcePrepItemCosts?.costPerBaseUnit || 0) * qty;
     } else if (line.repackedItem) {
       const packs = line.quantity ?? 1;
       const cost = repackedItemCosts(line.repackedItem);

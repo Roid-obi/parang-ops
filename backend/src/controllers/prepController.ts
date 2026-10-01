@@ -8,6 +8,7 @@ import {
   REPACK_COMPOSITION_COST_SELECT,
 } from "../utils/costing";
 import { logActivity, diffFields } from "../utils/activityLog";
+import { attachNestedPrepCosts } from "../utils/nestedPrepCosts";
 
 const VALID_STATUSES = ["ACTIVE", "INACTIVE"];
 const PREP_ITEMS_RESET_PHRASE = "confirm reset prep items";
@@ -102,6 +103,7 @@ export async function getPrepCategoryById(req: Request, res: Response) {
     });
     if (!category) return res.status(404).json({ message: "Prep category not found" });
 
+    await attachNestedPrepCosts(prisma, category.prepItems);
     res.json({
       ...serializePrepCategory(category),
       prepItems: category.prepItems.map(serializePrepItem),
@@ -266,56 +268,10 @@ const PREP_ITEM_INCLUDE = {
           hargaBeli: true,
         },
       },
+      // Only what the line shows — its cost is filled in by
+      // attachNestedPrepCosts, which can follow nesting to any depth.
       sourcePrepItem: {
-        select: {
-          id: true,
-          name: true,
-          expectedOutputQty: true,
-          expectedOutputUnit: true,
-          prepStock: {
-            select: {
-              id: true,
-              stok: true,
-              satuan: true,
-              totalCostBasis: true,
-            },
-          },
-          ingredients: {
-            include: {
-              repackedItem: {
-                select: {
-                  id: true,
-                  name: true,
-                  packSize: true,
-                  packUnit: true,
-                  sourceIngredient: {
-                    select: {
-                      satuan: true,
-                      stok: true,
-                      pricePerUnit: true,
-                      planningUnit: true,
-                      weightPerPack: true,
-                      hargaBeli: true,
-                    },
-                  },
-                  ingredients: REPACK_COMPOSITION_COST_SELECT,
-                },
-              },
-              rawIngredient: {
-                select: {
-                  id: true,
-                  namaBahan: true,
-                  satuan: true,
-                  stok: true,
-                  pricePerUnit: true,
-                  planningUnit: true,
-                  weightPerPack: true,
-                  hargaBeli: true,
-                },
-              },
-            },
-          },
-        },
+        select: { id: true, name: true, expectedOutputUnit: true },
       },
     },
   },
@@ -328,7 +284,7 @@ const PREP_ITEM_INCLUDE = {
  */
 function serializePrepItem(item: any) {
   const ingredients = item.ingredients.map((line: any) => {
-    if (line.sourceType === "RAW" || (!line.repackedItem && !line.sourcePrepItem && line.rawIngredient)) {
+    if (line.sourceType === "RAW" || (!line.repackedItem && line.sourceType !== "PREP" && line.rawIngredient)) {
       const raw = line.rawIngredient;
       const cost = stockItemCosts(raw);
       const qty = line.quantity ?? 1;
@@ -344,15 +300,11 @@ function serializePrepItem(item: any) {
         referenceCost: cost.reference * qty,
         currentCost: cost.current * qty,
       };
-    } else if (line.sourceType === "PREP" || line.sourcePrepItem) {
+    } else if (line.sourceType === "PREP") {
       const prep = line.sourcePrepItem;
       const qty = line.quantity ?? 1;
-      const subCosts = prep ? prepItemCosts(prep) : { costPerBaseUnit: 0, referenceCostPerBaseUnit: 0 };
-      let referenceUnitCost = subCosts.referenceCostPerBaseUnit;
-      let currentUnitCost = subCosts.costPerBaseUnit;
-      if (prep?.prepStock && prep.prepStock.stok > 0 && prep.prepStock.totalCostBasis > 0) {
-        currentUnitCost = prep.prepStock.totalCostBasis / prep.prepStock.stok;
-      }
+      // Same figures prepItemCosts sums below, so the lines add up to the total.
+      const subCosts = line.sourcePrepItemCosts ?? { costPerBaseUnit: 0, referenceCostPerBaseUnit: 0 };
       return {
         id: line.id,
         sourceType: "PREP" as const,
@@ -361,9 +313,9 @@ function serializePrepItem(item: any) {
         rawIngredientId: null,
         name: prep?.name ?? "Unknown Prep Item",
         qty,
-        unit: prep?.expectedOutputUnit ?? prep?.prepStock?.satuan ?? "unit",
-        referenceCost: referenceUnitCost * qty,
-        currentCost: currentUnitCost * qty,
+        unit: prep?.expectedOutputUnit ?? "unit",
+        referenceCost: subCosts.referenceCostPerBaseUnit * qty,
+        currentCost: subCosts.costPerBaseUnit * qty,
       };
     } else {
       const repacked = line.repackedItem;
@@ -448,6 +400,7 @@ export async function getPrepItems(req: Request, res: Response) {
       prisma.prepItem.count({ where }),
     ]);
 
+    await attachNestedPrepCosts(prisma, items);
     res.json({
       items: items.map(serializePrepItem),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
@@ -485,6 +438,7 @@ export async function getPrepItemById(req: Request, res: Response) {
     });
     if (!item) return res.status(404).json({ message: "Prep item not found" });
 
+    await attachNestedPrepCosts(prisma, [item]);
     res.json({
       ...serializePrepItem(item),
       history: item.prepLogs.map((log) => ({
@@ -784,6 +738,7 @@ export async function createPrepItem(req: Request, res: Response) {
         include: PREP_ITEM_INCLUDE,
       });
     });
+    await attachNestedPrepCosts(prisma, [created]);
     res.status(201).json(serializePrepItem(created));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -816,6 +771,31 @@ export async function updatePrepItem(req: Request, res: Response) {
     );
     if (result.error) return res.status(400).json({ message: result.error });
     const { name, prepCategoryId, ingredients, status, expectedOutputQty, expectedOutputUnit } = result.data!;
+
+    // Stock and every recipe line pointing at this item are bare numbers
+    // in its output unit — relabelling the unit would silently rescale
+    // them all (500 ml on hand becomes "500 L"). Only allow it while
+    // nothing depends on the old unit.
+    if (expectedOutputUnit !== (existing.expectedOutputUnit ?? "unit").trim()) {
+      const [pool, prepUses] = await Promise.all([
+        prisma.preparedIngredient.findUnique({
+          where: { prepItemId: existing.id },
+          select: { stok: true, satuan: true, _count: { select: { menuIngredients: true } } },
+        }),
+        prisma.prepItemIngredient.count({ where: { sourcePrepItemId: existing.id } }),
+      ]);
+      const blockers: string[] = [];
+      if (pool && pool.stok > 0) blockers.push(`${pool.stok} ${pool.satuan} still in stock`);
+      if (prepUses > 0) blockers.push(`used in ${prepUses} other prep item recipe(s)`);
+      if (pool && pool._count.menuIngredients > 0) {
+        blockers.push(`used in ${pool._count.menuIngredients} product recipe(s)`);
+      }
+      if (blockers.length > 0) {
+        return res.status(409).json({
+          message: `Can't change the output unit of "${existing.name}" from ${existing.expectedOutputUnit} to ${expectedOutputUnit} — ${blockers.join(", ")}. Quantities are stored in the current unit, so changing it would rescale them.`,
+        });
+      }
+    }
 
     const updated = await prisma.$transaction(async (tx) => {
       await tx.prepItemIngredient.deleteMany({ where: { prepItemId: req.params.id } });
@@ -854,6 +834,7 @@ export async function updatePrepItem(req: Request, res: Response) {
         include: PREP_ITEM_INCLUDE,
       });
     });
+    await attachNestedPrepCosts(prisma, [updated]);
     res.json(serializePrepItem(updated));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {

@@ -19,6 +19,11 @@ export interface PrepLogInputRow {
   rawIngredientId?: string;
   preparedIngredientId?: string;
   quantity: number;
+  /** The cost snapshot saved when the batch was logged. On reversal
+   * (direction -1) a PREP input gives back exactly this much cost basis,
+   * rather than re-deriving it from a pool whose average has since moved
+   * — or that was used up, leaving an average of 0. */
+  costAtUse?: number;
 }
 
 export interface PrepLogInputEffectResult {
@@ -83,6 +88,8 @@ export async function applyPrepLogInputEffect(
         data: { stok: newStok, hargaBeli: newHargaBeli },
       });
     } else if (input.sourceType === "PREP" || (!input.packedStockId && !input.rawIngredientId && input.preparedIngredientId)) {
+      // The pool can be gone (FK is SET NULL) — findUnique rejects an undefined id.
+      if (!input.preparedIngredientId) continue;
       const prepStock = await tx.preparedIngredient.findUnique({
         where: { id: input.preparedIngredientId },
         select: { id: true, name: true, stok: true, totalCostBasis: true, stockCategory: true, subKategori: true, lowStockThreshold: true, tanggalExpired: true },
@@ -97,7 +104,10 @@ export async function applyPrepLogInputEffect(
       }
 
       const unitCost = prepStock.stok > 0 ? prepStock.totalCostBasis / prepStock.stok : 0;
-      const costAtUse = Math.round(unitCost * input.quantity);
+      const costAtUse =
+        direction === -1 && input.costAtUse != null
+          ? input.costAtUse
+          : Math.round(unitCost * input.quantity);
       totalRawCost += costAtUse;
       breakdown.push({ sourceType: "PREP", preparedIngredientId: input.preparedIngredientId, costAtUse });
 

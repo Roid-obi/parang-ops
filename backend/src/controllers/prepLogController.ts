@@ -454,6 +454,7 @@ export async function deletePrepLog(req: Request, res: Response) {
         rawIngredientId: li.rawIngredientId ?? undefined,
         preparedIngredientId: li.preparedIngredientId ?? undefined,
         quantity: li.quantity,
+        costAtUse: li.costAtUse,
       }));
       const { totalRawCost } = await applyPrepLogInputEffect(tx, oldInputs, -1);
       await applyPreparedIngredientYield(

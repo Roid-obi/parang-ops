@@ -76,8 +76,19 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
     fetchAllIngredients()
       .then(setRawIngredients)
       .catch((err) => console.error("Failed to load stock list items:", err));
-    fetchAllPrepItems("", { status: ["ACTIVE"] })
-      .then((items) => setPrepItems(items.filter((i) => !prepItem || i.id !== prepItem.id)))
+    // Active ones to pick from, plus any inactive one this recipe already
+    // uses — otherwise that row would render blank and lose its unit.
+    const usedPrepIds = new Set(
+      prepItem?.ingredients.filter((i) => i.sourceType === "PREP").map((i) => i.sourcePrepItemId) ?? []
+    );
+    fetchAllPrepItems("")
+      .then((items) =>
+        setPrepItems(
+          items.filter(
+            (i) => i.id !== prepItem?.id && (i.status === "ACTIVE" || usedPrepIds.has(i.id))
+          )
+        )
+      )
       .catch((err) => console.error("Failed to load prep items:", err));
   }, []);
 
@@ -470,7 +481,15 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
 
           {/* Output Total & Status */}
           <div className="grid grid-cols-2 gap-4 pt-2">
-            <Field label="Output Qty & Unit" hint="Final yield of this recipe batch." required>
+            <Field
+              label="Output Qty & Unit"
+              hint={
+                isEditMode
+                  ? "Final yield of this recipe batch. The unit can't change while there's stock or other recipes/products use it."
+                  : "Final yield of this recipe batch."
+              }
+              required
+            >
               <div className="flex items-center gap-2">
                 <input
                   type="number"
