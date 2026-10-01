@@ -154,10 +154,16 @@ export default function AddPrepLogModal({ onClose, onSaved }: AddPrepLogModalPro
                           className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded tracking-wider shrink-0 ${
                             ing.sourceType === "RAW"
                               ? "bg-amber-50 text-amber-700 border border-amber-200"
+                              : ing.sourceType === "PREP"
+                              ? "bg-purple-50 text-purple-700 border border-purple-200"
                               : "bg-parang-highlight text-accent-primary border border-parang-outline/40"
                           }`}
                         >
-                          {ing.sourceType === "RAW" ? "Stock List" : "Repacked"}
+                          {ing.sourceType === "RAW"
+                            ? "Stock List"
+                            : ing.sourceType === "PREP"
+                            ? "Prep Item"
+                            : "Repacked"}
                         </span>
                         <span className="text-parang-text font-medium truncate">{ing.name}</span>
                       </div>

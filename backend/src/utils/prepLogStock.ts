@@ -6,17 +6,24 @@ import { packedStockCosts } from "./costing";
 type TxClient = Prisma.TransactionClient;
 
 export interface PrepLogInputBreakdownRow {
-  sourceType: "REPACKED" | "RAW";
+  sourceType: "REPACKED" | "RAW" | "PREP";
   packedStockId?: string;
   rawIngredientId?: string;
+  preparedIngredientId?: string;
   costAtUse: number;
 }
 
 export interface PrepLogInputRow {
-  sourceType?: "REPACKED" | "RAW";
+  sourceType?: "REPACKED" | "RAW" | "PREP";
   packedStockId?: string;
   rawIngredientId?: string;
+  preparedIngredientId?: string;
   quantity: number;
+  /** The cost snapshot saved when the batch was logged. On reversal
+   * (direction -1) a PREP input gives back exactly this much cost basis,
+   * rather than re-deriving it from a pool whose average has since moved
+   * — or that was used up, leaving an average of 0. */
+  costAtUse?: number;
 }
 
 export interface PrepLogInputEffectResult {
@@ -37,9 +44,9 @@ export interface PrepLogInputEffectResult {
 
 /**
  * Implements the Deduction Rule: decrements each input PackedStock's
- * pack count (`stok`) or RawIngredient's actual `stok` by the quantity consumed,
- * and reports the cost consumed so the caller can credit it onto the resulting
- * PreparedIngredient and snapshot it per input row.
+ * pack count (`stok`), RawIngredient's actual `stok`, or PreparedIngredient's `stok`
+ * by the quantity consumed, and reports the cost consumed so the caller can credit it
+ * onto the resulting PreparedIngredient and snapshot it per input row.
  *
  * Direction -1 reverses a previously-applied deduction (used when
  * editing/deleting a log).
@@ -55,7 +62,7 @@ export async function applyPrepLogInputEffect(
     null;
 
   for (const [index, input] of inputs.entries()) {
-    if (input.sourceType === "RAW" || (!input.packedStockId && input.rawIngredientId)) {
+    if (input.sourceType === "RAW" || (!input.packedStockId && !input.preparedIngredientId && input.rawIngredientId)) {
       const rawIngredient = await tx.rawIngredient.findUnique({
         where: { id: input.rawIngredientId },
         select: { id: true, hargaBeli: true, stok: true, stockCategory: true, subKategori: true },
@@ -79,6 +86,37 @@ export async function applyPrepLogInputEffect(
       await tx.rawIngredient.update({
         where: { id: rawIngredient.id },
         data: { stok: newStok, hargaBeli: newHargaBeli },
+      });
+    } else if (input.sourceType === "PREP" || (!input.packedStockId && !input.rawIngredientId && input.preparedIngredientId)) {
+      // The pool can be gone (FK is SET NULL) — findUnique rejects an undefined id.
+      if (!input.preparedIngredientId) continue;
+      const prepStock = await tx.preparedIngredient.findUnique({
+        where: { id: input.preparedIngredientId },
+        select: { id: true, name: true, stok: true, totalCostBasis: true, stockCategory: true, subKategori: true, lowStockThreshold: true, tanggalExpired: true },
+      });
+      if (!prepStock) continue;
+
+      if (index === 0) {
+        primarySourceIngredient = {
+          stockCategory: prepStock.stockCategory,
+          subKategori: prepStock.subKategori,
+        };
+      }
+
+      const unitCost = prepStock.stok > 0 ? prepStock.totalCostBasis / prepStock.stok : 0;
+      const costAtUse =
+        direction === -1 && input.costAtUse != null
+          ? input.costAtUse
+          : Math.round(unitCost * input.quantity);
+      totalRawCost += costAtUse;
+      breakdown.push({ sourceType: "PREP", preparedIngredientId: input.preparedIngredientId, costAtUse });
+
+      const newStok = Math.max(0, prepStock.stok - direction * input.quantity);
+      const newCostBasis = Math.max(0, prepStock.totalCostBasis - direction * costAtUse);
+      const newStatus = derivePrepStockHealth(newStok, prepStock.lowStockThreshold, prepStock.tanggalExpired);
+      await tx.preparedIngredient.update({
+        where: { id: prepStock.id },
+        data: { stok: newStok, totalCostBasis: newCostBasis, status: newStatus },
       });
     } else if (input.packedStockId) {
       const packedStock = await tx.packedStock.findUnique({

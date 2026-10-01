@@ -5,6 +5,7 @@ import { derivePrepStockHealth } from "../utils/stockStatus";
 import { preparedUnitCostOf } from "../utils/recipeCost";
 import { prepItemCosts, REPACK_COMPOSITION_COST_SELECT } from "../utils/costing";
 import { logActivity, diffFields } from "../utils/activityLog";
+import { attachNestedPrepCosts } from "../utils/nestedPrepCosts";
 
 const PREPARED_INGREDIENT_LOG_FIELDS = [
   "name",
@@ -58,6 +59,7 @@ export const PREP_ITEM_INCLUDE = {
               pricePerUnit: true,
             },
           },
+          sourcePrepItem: { select: { id: true, name: true, expectedOutputUnit: true } },
         },
       },
     },
@@ -84,19 +86,27 @@ function serializePrepared(p: any) {
     prepCategoryName: p.prepItem?.prepCategory?.name ?? null,
     ingredients:
       p.prepItem?.ingredients?.map((l: any) => {
+        if (l.sourceType === "PREP") {
+          return {
+            id: l.sourcePrepItem?.id ?? l.sourcePrepItemId,
+            name: l.sourcePrepItem?.name ?? "Unknown Prep Item",
+            qty: l.quantity,
+            unit: l.sourcePrepItem?.expectedOutputUnit ?? "unit",
+          };
+        }
         if (l.sourceType === "RAW" || (!l.repackedItem && l.rawIngredient)) {
           return {
-            id: l.rawIngredient.id,
-            name: l.rawIngredient.namaBahan,
+            id: l.rawIngredient?.id ?? l.rawIngredientId,
+            name: l.rawIngredient?.namaBahan ?? "Unknown Item",
             qty: l.quantity,
-            unit: l.rawIngredient.satuan,
+            unit: l.rawIngredient?.satuan ?? "",
           };
         }
         return {
-          id: l.repackedItem.id,
-          name: l.repackedItem.name,
-          qty: l.repackedItem.packSize,
-          unit: l.repackedItem.packUnit,
+          id: l.repackedItem?.id ?? l.repackedItemId,
+          name: l.repackedItem?.name ?? "Unknown Repack",
+          qty: l.repackedItem?.packSize ?? 0,
+          unit: l.repackedItem?.packUnit ?? "",
         };
       }) ?? [],
     stockCategory: p.stockCategory,
@@ -177,6 +187,7 @@ export async function getPreparedIngredients(req: Request, res: Response) {
       prisma.preparedIngredient.count({ where }),
     ]);
 
+    await attachNestedPrepCosts(prisma, items.map((p) => p.prepItem));
     res.json({
       items: items.map(serializePrepared),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
@@ -199,6 +210,7 @@ export async function getPreparedIngredientById(req: Request, res: Response) {
     if (!prepared) {
       return res.status(404).json({ message: "Prepared ingredient not found" });
     }
+    await attachNestedPrepCosts(prisma, [prepared.prepItem]);
     res.json(serializePrepared(prepared));
   } catch (error) {
     console.error("getPreparedIngredientById error:", error);

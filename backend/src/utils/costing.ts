@@ -168,9 +168,11 @@ export function packedStockCosts(packed: PackedStockCostInput): CostPair {
 /* ------------------------------------------------------------------ */
 
 type PrepItemIngredientCostInput = {
-  sourceType?: "REPACKED" | "RAW";
+  sourceType?: "REPACKED" | "RAW" | "PREP";
   repackedItem?: RepackedItemCostInput | null;
   rawIngredient?: StockItemCostInput | null;
+  /** Set by attachNestedPrepCosts — nested recipes are costed there. */
+  sourcePrepItemCosts?: Pick<PrepItemCosts, "costPerBaseUnit" | "referenceCostPerBaseUnit"> | null;
   quantity?: number;
 };
 
@@ -198,8 +200,8 @@ export interface PrepItemCosts {
 }
 
 /**
- * A Prep Item's recipe cost, summed from its Repacked Item and Stock List
- * lines and therefore, transitively, from Stock List.
+ * A Prep Item's recipe cost, summed from its Repacked Item, Stock List,
+ * and nested Prep Item lines, transitively from Stock List.
  */
 export function prepItemCosts(item: PrepItemCostInput): PrepItemCosts {
   let referenceCost = 0;
@@ -207,13 +209,17 @@ export function prepItemCosts(item: PrepItemCostInput): PrepItemCosts {
   let outputQty = item.expectedOutputQty ?? 1;
 
   for (const line of item.ingredients) {
-    if (line.sourceType === "RAW" || (line.rawIngredient && !line.repackedItem)) {
+    if (line.sourceType === "RAW" || (line.rawIngredient && !line.repackedItem && line.sourceType !== "PREP")) {
       if (line.rawIngredient) {
         const source = stockItemCosts(line.rawIngredient);
         const qty = line.quantity ?? 1;
         referenceCost += source.reference * qty;
         currentCost += source.current * qty;
       }
+    } else if (line.sourceType === "PREP") {
+      const qty = line.quantity ?? 1;
+      referenceCost += (line.sourcePrepItemCosts?.referenceCostPerBaseUnit || 0) * qty;
+      currentCost += (line.sourcePrepItemCosts?.costPerBaseUnit || 0) * qty;
     } else if (line.repackedItem) {
       const packs = line.quantity ?? 1;
       const cost = repackedItemCosts(line.repackedItem);

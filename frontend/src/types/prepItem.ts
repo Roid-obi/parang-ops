@@ -1,19 +1,20 @@
 import { CategoryStatus } from "./category";
 
-export type PrepIngredientSourceType = "REPACKED" | "RAW";
+export type PrepIngredientSourceType = "REPACKED" | "RAW" | "PREP";
 
-/** One ingredient line — a Repacked Item or a Stock List item. */
+/** One ingredient line — a Repacked Item, Stock List item, or Prep Item. */
 export interface PrepItemIngredient {
   id: string; // the line id
   sourceType: PrepIngredientSourceType;
   repackedItemId: string | null;
   rawIngredientId: string | null;
+  sourcePrepItemId?: string | null;
   name: string;
   qty: number; // total quantity in recipe (in unit)
   packCount?: number;
   packSize?: number;
   unit: string;
-  /** This line's contribution to the recipe cost (level 2 or 1 figures). */
+  /** This line's contribution to the recipe cost (level 2, 1, or 3 figures). */
   referenceCost: number;
   currentCost: number;
 }
@@ -107,9 +108,10 @@ export const EMPTY_PREP_ITEM_FORM: NewPrepItemForm = {
 
 export interface PrepItemFilterState {
   status: CategoryStatus[];
-  prepCategoryId: string;
-  repackedItemId: string;
+  prepCategoryId?: string;
+  repackedItemId?: string;
   rawIngredientId?: string;
+  sourcePrepItemId?: string;
 }
 
 export const EMPTY_PREP_ITEM_FILTERS: PrepItemFilterState = {

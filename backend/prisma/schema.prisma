@@ -104,6 +104,7 @@ enum IngredientSourceType {
 enum PrepIngredientSourceType {
   REPACKED
   RAW
+  PREP
 }
 
 /// 4-tier stock health for a PreparedIngredient card on the merged
@@ -401,6 +402,7 @@ model PreparedIngredient {
   menuIngredients        MenuIngredient[]
   transactionIngredients TransactionIngredient[]
   InventoryAdjustment    InventoryAdjustment[]
+  prepLogIngredients     PreparationLogIngredient[]
 
   @@map("prepared_ingredients")
 }
@@ -561,16 +563,18 @@ model PreparationLog {
 // TransactionIngredient.costAtUse, so a repacked item's usage history
 // shows real cost traceability, not just quantity.
 model PreparationLogIngredient {
-  id              String                   @id @default(uuid())
-  log             PreparationLog           @relation(fields: [logId], references: [id], onDelete: Cascade)
-  logId           String                   @map("log_id")
-  sourceType      PrepIngredientSourceType @default(REPACKED) @map("source_type")
-  packedStock     PackedStock?             @relation(fields: [packedStockId], references: [id])
-  packedStockId   String?                  @map("packed_stock_id")
-  rawIngredient   RawIngredient?           @relation(fields: [rawIngredientId], references: [id])
-  rawIngredientId String?                  @map("raw_ingredient_id")
-  quantity        Float // packs consumed if packedStock, or base satuan if rawIngredient
-  costAtUse       Int                      @default(0) @map("cost_at_use")
+  id                   String                   @id @default(uuid())
+  log                  PreparationLog           @relation(fields: [logId], references: [id], onDelete: Cascade)
+  logId                String                   @map("log_id")
+  sourceType           PrepIngredientSourceType @default(REPACKED) @map("source_type")
+  packedStock          PackedStock?             @relation(fields: [packedStockId], references: [id])
+  packedStockId        String?                  @map("packed_stock_id")
+  rawIngredient        RawIngredient?           @relation(fields: [rawIngredientId], references: [id])
+  rawIngredientId      String?                  @map("raw_ingredient_id")
+  preparedIngredient   PreparedIngredient?      @relation(fields: [preparedIngredientId], references: [id])
+  preparedIngredientId String?                  @map("prepared_ingredient_id")
+  quantity             Float // packs consumed if packedStock, or base satuan if rawIngredient or preparedIngredient
+  costAtUse            Int                      @default(0) @map("cost_at_use")
 
   @@map("preparation_log_ingredients")
 }
@@ -1002,6 +1006,7 @@ model PrepItem {
   updatedAt          DateTime       @updatedAt @map("updated_at")
 
   ingredients PrepItemIngredient[]
+  usedInPrepIngredients PrepItemIngredient[] @relation("SourcePrepItemIngredients")
   prepLogs    PreparationLog[]
   /// The stock pool every batch of this recipe accumulates into — see
   /// PreparedIngredient.prepItemId.
@@ -1012,15 +1017,17 @@ model PrepItem {
 }
 
 model PrepItemIngredient {
-  id              String                   @id @default(uuid())
-  prepItem        PrepItem                 @relation(fields: [prepItemId], references: [id], onDelete: Cascade)
-  prepItemId      String                   @map("prep_item_id")
-  sourceType      PrepIngredientSourceType @default(REPACKED) @map("source_type")
-  repackedItem    RepackedItem?            @relation(fields: [repackedItemId], references: [id], onDelete: Restrict)
-  repackedItemId  String?                  @map("repacked_item_id")
-  rawIngredient   RawIngredient?           @relation(fields: [rawIngredientId], references: [id], onDelete: Restrict)
-  rawIngredientId String?                  @map("raw_ingredient_id")
-  quantity        Float                    @default(1)
+  id               String                   @id @default(uuid())
+  prepItem         PrepItem                 @relation(fields: [prepItemId], references: [id], onDelete: Cascade)
+  prepItemId       String                   @map("prep_item_id")
+  sourceType       PrepIngredientSourceType @default(REPACKED) @map("source_type")
+  repackedItem     RepackedItem?            @relation(fields: [repackedItemId], references: [id], onDelete: Restrict)
+  repackedItemId   String?                  @map("repacked_item_id")
+  rawIngredient    RawIngredient?           @relation(fields: [rawIngredientId], references: [id], onDelete: Restrict)
+  rawIngredientId  String?                  @map("raw_ingredient_id")
+  sourcePrepItem   PrepItem?                @relation("SourcePrepItemIngredients", fields: [sourcePrepItemId], references: [id], onDelete: Restrict)
+  sourcePrepItemId String?                  @map("source_prep_item_id")
+  quantity         Float                    @default(1)
 
   @@map("prep_item_ingredients")
 }

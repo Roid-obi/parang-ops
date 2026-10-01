@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import prisma from "../prismaClient";
-import { menuInclude, serializeMenu } from "./menuController";
+import { attachMenuPrepCosts, menuInclude, serializeMenu } from "./menuController";
 
 interface ImportRowInput {
   productName: string;
@@ -73,6 +73,7 @@ export type SkuIndex = Map<string, ReturnType<typeof serializeMenu>>;
  */
 export async function buildSkuIndex(): Promise<SkuIndex> {
   const menus = await prisma.menu.findMany({ include: menuInclude });
+  await attachMenuPrepCosts(menus);
   const bySku: SkuIndex = new Map();
   for (const menu of menus.map(serializeMenu)) {
     if (menu.majooSku && menu.majooSku.trim()) {

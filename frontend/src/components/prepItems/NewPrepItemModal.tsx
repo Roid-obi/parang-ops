@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { X, Plus, Trash2, Layers, Package } from "lucide-react";
+import { X, Plus, Trash2, Layers, Package, ChefHat } from "lucide-react";
 import {
   EMPTY_PREP_ITEM_FORM,
   NewPrepItemForm,
@@ -12,7 +12,7 @@ import {
 import { CategoryStatus, PrepCategory } from "../../types/category";
 import { RepackedItem } from "../../types/repackedItem";
 import { RawIngredient } from "../../types/ingredient";
-import { fetchActivePrepCategories, createPrepItem, updatePrepItem } from "../../api/prep";
+import { fetchActivePrepCategories, fetchAllPrepItems, createPrepItem, updatePrepItem } from "../../api/prep";
 import { fetchAllRepackedItems } from "../../api/repackedItems";
 import { fetchAllIngredients } from "../../api/ingredients";
 import { getAlternativeUnits, convertUnit } from "../../utils/unitConversion";
@@ -36,6 +36,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
   const [categories, setCategories] = useState<PrepCategory[]>([]);
   const [repackedItems, setRepackedItems] = useState<RepackedItem[]>([]);
   const [rawIngredients, setRawIngredients] = useState<RawIngredient[]>([]);
+  const [prepItems, setPrepItems] = useState<PrepItem[]>([]);
   const [form, setForm] = useState<NewPrepItemForm>(() =>
     prepItem
       ? {
@@ -44,9 +45,17 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
           ingredients: prepItem.ingredients.map((i) => ({
             rowId: nextPrepItemRowId(),
             sourceType: i.sourceType ?? "REPACKED",
-            itemId: (i.sourceType === "RAW" ? i.rawIngredientId : i.repackedItemId) ?? "",
-            quantity: String(i.sourceType === "RAW" ? i.qty : i.packCount ?? 1),
-            inputUnit: i.sourceType === "RAW" ? (i as any).unit : "pack",
+            itemId:
+              (i.sourceType === "RAW"
+                ? i.rawIngredientId
+                : i.sourceType === "PREP"
+                ? i.sourcePrepItemId
+                : i.repackedItemId) ?? "",
+            quantity: String(
+              i.sourceType === "RAW" || i.sourceType === "PREP" ? i.qty : i.packCount ?? 1
+            ),
+            inputUnit:
+              i.sourceType === "RAW" || i.sourceType === "PREP" ? (i as any).unit : "pack",
           })),
           status: prepItem.status,
           outputQty: String(prepItem.outputQty ?? 1),
@@ -67,6 +76,20 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
     fetchAllIngredients()
       .then(setRawIngredients)
       .catch((err) => console.error("Failed to load stock list items:", err));
+    // Active ones to pick from, plus any inactive one this recipe already
+    // uses — otherwise that row would render blank and lose its unit.
+    const usedPrepIds = new Set(
+      prepItem?.ingredients.filter((i) => i.sourceType === "PREP").map((i) => i.sourcePrepItemId) ?? []
+    );
+    fetchAllPrepItems("")
+      .then((items) =>
+        setPrepItems(
+          items.filter(
+            (i) => i.id !== prepItem?.id && (i.status === "ACTIVE" || usedPrepIds.has(i.id))
+          )
+        )
+      )
+      .catch((err) => console.error("Failed to load prep items:", err));
   }, []);
 
   const repackedById = useMemo(
@@ -76,6 +99,10 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
   const rawById = useMemo(
     () => new Map(rawIngredients.map((i) => [i.id, i])),
     [rawIngredients]
+  );
+  const prepById = useMemo(
+    () => new Map(prepItems.map((i) => [i.id, i])),
+    [prepItems]
   );
 
 
@@ -153,6 +180,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
         ingredients: picked.map((r) => {
           let baseUnit = "";
           if (r.sourceType === "RAW") baseUnit = rawById.get(r.itemId)?.satuan ?? "";
+          else if (r.sourceType === "PREP") baseUnit = prepById.get(r.itemId)?.baseUnit ?? "";
           else baseUnit = "pack";
 
           let finalQuantity = Number(r.quantity);
@@ -187,7 +215,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
               {isEditMode ? "Edit Prep Item" : "Add Prep Items"}
             </h2>
             <p className="text-xs text-parang-subtle">
-              Define recipes using Repacked Items or raw ingredients from Stock List.
+              Define recipes using Repacked Items, stock list raw ingredients, or other Prep Items.
             </p>
           </div>
           <button
@@ -227,24 +255,28 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
             />
           </Field>
 
-          {/* Dual-Sourcing Recipe Ingredients */}
+          {/* Multi-Sourcing Recipe Ingredients */}
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="block text-sm font-medium text-parang-text">
                 Recipe Ingredients<span className="text-status-low"> *</span>
               </span>
               <span className="text-xs text-parang-subtle">
-                Choose source: Repacked or Stock List
+                Choose source: Repacked, Stock List, or Prep Item
               </span>
             </div>
 
             <div className="space-y-3">
               {form.ingredients.map((row, index) => {
                 const isRaw = row.sourceType === "RAW";
-                const pickedRepacked = isRaw ? undefined : repackedById.get(row.itemId);
+                const isPrep = row.sourceType === "PREP";
+                const pickedRepacked = isRaw || isPrep ? undefined : repackedById.get(row.itemId);
                 const pickedRaw = isRaw ? rawById.get(row.itemId) : undefined;
+                const pickedPrep = isPrep ? prepById.get(row.itemId) : undefined;
                 const unitLabel = isRaw
                   ? pickedRaw?.satuan || "unit"
+                  : isPrep
+                  ? pickedPrep?.baseUnit || "unit"
                   : pickedRepacked?.baseUnit || "unit";
 
                 // Filter options to avoid duplicate selections on other rows
@@ -268,16 +300,33 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
                     meta: `Stock: ${it.stok} ${it.satuan}`,
                   }));
 
+                const prepOptions = prepItems
+                  .filter((it) => it.id === row.itemId || !currentSameSourceIds.includes(it.id))
+                  .map((it) => ({
+                    value: it.id,
+                    label: it.name,
+                    meta: `Yield: ${it.outputQty} ${it.baseUnit || "unit"}`,
+                  }));
+
+                const currentBaseUnit = isRaw ? pickedRaw?.satuan : isPrep ? pickedPrep?.baseUnit : undefined;
+
                 // Default input unit if unset
-                if (isRaw && pickedRaw && (!row.inputUnit || (row.inputUnit !== pickedRaw.satuan && !getAlternativeUnits(pickedRaw.satuan).includes(row.inputUnit)))) {
-                  row.inputUnit = pickedRaw.satuan;
+                if (
+                  currentBaseUnit &&
+                  (!row.inputUnit ||
+                    (row.inputUnit !== currentBaseUnit &&
+                      !getAlternativeUnits(currentBaseUnit).includes(row.inputUnit)))
+                ) {
+                  row.inputUnit = currentBaseUnit;
                 }
-                
-                const alternativeUnits = isRaw && pickedRaw ? [pickedRaw.satuan, ...getAlternativeUnits(pickedRaw.satuan)] : [];
+
+                const alternativeUnits = currentBaseUnit
+                  ? [currentBaseUnit, ...getAlternativeUnits(currentBaseUnit)]
+                  : [];
 
                 let baseQuantity = Number(row.quantity) || 0;
-                if (isRaw && pickedRaw && row.inputUnit && row.inputUnit !== pickedRaw.satuan) {
-                  const converted = convertUnit(baseQuantity, row.inputUnit, pickedRaw.satuan);
+                if (currentBaseUnit && row.inputUnit && row.inputUnit !== currentBaseUnit) {
+                  const converted = convertUnit(baseQuantity, row.inputUnit, currentBaseUnit);
                   if (converted !== null) baseQuantity = converted;
                 }
 
@@ -293,7 +342,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
                           type="button"
                           onClick={() => updateRow(row.rowId, { sourceType: "REPACKED", itemId: "", quantity: "1" })}
                           className={`flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded transition-colors ${
-                            !isRaw
+                            row.sourceType === "REPACKED"
                               ? "bg-white text-parang-text shadow-sm font-semibold"
                               : "text-parang-subtle hover:text-parang-text"
                           }`}
@@ -305,13 +354,25 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
                           type="button"
                           onClick={() => updateRow(row.rowId, { sourceType: "RAW", itemId: "", quantity: "100" })}
                           className={`flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded transition-colors ${
-                            isRaw
+                            row.sourceType === "RAW"
                               ? "bg-white text-parang-text shadow-sm font-semibold"
                               : "text-parang-subtle hover:text-parang-text"
                           }`}
                         >
                           <Layers className="w-3.5 h-3.5 text-amber-600" />
                           Stock List
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateRow(row.rowId, { sourceType: "PREP", itemId: "", quantity: "100" })}
+                          className={`flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded transition-colors ${
+                            row.sourceType === "PREP"
+                              ? "bg-white text-parang-text shadow-sm font-semibold"
+                              : "text-parang-subtle hover:text-parang-text"
+                          }`}
+                        >
+                          <ChefHat className="w-3.5 h-3.5 text-purple-600" />
+                          Prep Item
                         </button>
                       </div>
 
@@ -329,14 +390,22 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
                       {/* Item Selector */}
                       <div className="sm:col-span-8">
                         <Combobox
-                          options={isRaw ? rawOptions : repackedOptions}
+                          options={isRaw ? rawOptions : isPrep ? prepOptions : repackedOptions}
                           value={row.itemId}
                           onChange={(v) => updateRow(row.rowId, { itemId: v })}
                           placeholder={
-                            isRaw ? "Search raw item from stock list…" : "Search repacked item…"
+                            isRaw
+                              ? "Search raw item from stock list…"
+                              : isPrep
+                              ? "Search prep item…"
+                              : "Search repacked item…"
                           }
                           emptyMessage={
-                            isRaw ? "No stock list item matches" : "No repacked item matches"
+                            isRaw
+                              ? "No stock list item matches"
+                              : isPrep
+                              ? "No prep item matches"
+                              : "No repacked item matches"
                           }
                         />
                       </div>
@@ -354,7 +423,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
                             className="pr-20 font-mono text-right input"
                           />
                           <div className="absolute right-0 top-0 bottom-0 flex items-center pr-1.5">
-                            {isRaw && alternativeUnits.length > 1 ? (
+                            {(isRaw || isPrep) && alternativeUnits.length > 1 ? (
                               <select
                                 value={row.inputUnit || unitLabel}
                                 onChange={(e) => updateRow(row.rowId, { inputUnit: e.target.value })}
@@ -366,7 +435,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
                               </select>
                             ) : (
                               <span className="pr-1 text-xs font-medium pointer-events-none text-parang-subtle">
-                                {isRaw ? unitLabel : "pack"}
+                                {isRaw || isPrep ? unitLabel : "pack"}
                               </span>
                             )}
                           </div>
@@ -380,6 +449,8 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
                         <span>
                           {isRaw ? (
                             <>Direct from Stock List: <strong>{baseQuantity} {unitLabel}</strong></>
+                          ) : isPrep ? (
+                            <>From Prep Items: <strong>{baseQuantity} {unitLabel}</strong></>
                           ) : (
                             <>
                               {pickedRepacked ? (
@@ -410,7 +481,15 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
 
           {/* Output Total & Status */}
           <div className="grid grid-cols-2 gap-4 pt-2">
-            <Field label="Output Qty & Unit" hint="Final yield of this recipe batch." required>
+            <Field
+              label="Output Qty & Unit"
+              hint={
+                isEditMode
+                  ? "Final yield of this recipe batch. The unit can't change while there's stock or other recipes/products use it."
+                  : "Final yield of this recipe batch."
+              }
+              required
+            >
               <div className="flex items-center gap-2">
                 <input
                   type="number"
