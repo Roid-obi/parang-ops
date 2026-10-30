@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { pathForTab } from "../utils/tabRoutes";
 import {
   LayoutGrid,
   FileText,
@@ -192,6 +193,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               icon={leaf.icon}
               label={leaf.label}
               active={activePage === leaf.key}
+              href={pathForTab(leaf.key)}
               onClick={() => onNavigate?.(leaf.key)}
             />
           ))}
@@ -206,6 +208,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               icon={leaf.icon}
               label={leaf.label}
               active={activePage === leaf.key}
+              href={pathForTab(leaf.key)}
               onClick={() => onNavigate?.(leaf.key)}
             />
           ))}
@@ -218,6 +221,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               icon={leaf.icon}
               label={leaf.label}
               active={activePage === leaf.key}
+              href={pathForTab(leaf.key)}
               onClick={() => onNavigate?.(leaf.key)}
             />
           ))}
@@ -227,6 +231,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               icon={leaf.icon}
               label={leaf.label}
               active={activePage === leaf.key}
+              href={pathForTab(leaf.key)}
               onClick={() => onNavigate?.(leaf.key)}
             />
           ))}
@@ -239,6 +244,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               icon={leaf.icon}
               label={leaf.label}
               active={activePage === leaf.key}
+              href={pathForTab(leaf.key)}
               onClick={() => onNavigate?.(leaf.key)}
             />
           ))}
@@ -251,6 +257,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               icon={leaf.icon}
               label={leaf.label}
               active={activePage === leaf.key}
+              href={pathForTab(leaf.key)}
               onClick={() => onNavigate?.(leaf.key)}
             />
           ))}
@@ -263,6 +270,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               icon={leaf.icon}
               label={leaf.label}
               active={activePage === leaf.key}
+              href={pathForTab(leaf.key)}
               onClick={() => onNavigate?.(leaf.key)}
             />
           ))}
@@ -298,24 +306,33 @@ function SectionDivider() {
   return <div className="my-2 border-t border-parang-divider" />;
 }
 
+/** Plain left-click navigates in-app (no reload); a modified click on a
+ * real URL is left to the browser (new tab / new window). */
+function handleNavClick(e: React.MouseEvent, href: string | undefined, onClick?: () => void) {
+  if (href && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return;
+  e.preventDefault();
+  onClick?.();
+}
+
 function NavItem({
   icon,
   label,
   active = false,
+  href,
   onClick,
 }: {
   icon: React.ReactNode;
   label: string;
   active?: boolean;
+  /** The page's real URL, so Ctrl/Cmd-click and middle-click open it in
+   * a new browser tab. Omitted for actions (Log Out). */
+  href?: string;
   onClick?: () => void;
 }) {
   return (
     <a
-      href="#"
-      onClick={(e) => {
-        e.preventDefault();
-        onClick?.();
-      }}
+      href={href ?? "#"}
+      onClick={(e) => handleNavClick(e, href, onClick)}
       title={label}
       className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors min-w-0 ${
         active
@@ -337,21 +354,22 @@ function CollapsedNavItem({
   icon,
   label,
   active = false,
+  href,
   onClick,
 }: {
   icon: React.ReactNode;
   label: string;
   active?: boolean;
+  /** The page's real URL, so Ctrl/Cmd-click and middle-click open it in
+   * a new browser tab. Omitted for actions (Log Out). */
+  href?: string;
   onClick?: () => void;
 }) {
   return (
     <div className="relative group">
       <a
-        href="#"
-        onClick={(e) => {
-          e.preventDefault();
-          onClick?.();
-        }}
+        href={href ?? "#"}
+        onClick={(e) => handleNavClick(e, href, onClick)}
         className={`flex items-center justify-center w-10 h-10 mx-auto rounded-lg transition-colors ${
           active
             ? "bg-accent-primary/10 text-accent-primary"

@@ -5,6 +5,7 @@ import NetworkActivityBar from "./components/NetworkActivityBar";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { PageActivityProvider } from "./context/PageActivityContext";
 import { DatabaseTab } from "./types/navigation";
+import { pathForTab, tabFromPath } from "./utils/tabRoutes";
 
 /* Each page is its own chunk, so the first load only downloads the
  * page you land on. The rest are fetched in the background once the
@@ -56,8 +57,12 @@ function PageFallback() {
 }
 
 function AppContent() {
-  const [activeTab, setActiveTab] = useState<DatabaseTab>("dashboard");
-  const [visitedTabs, setVisitedTabs] = useState<DatabaseTab[]>(["dashboard"]);
+  // The URL decides which page opens, so a refresh or a shared/bookmarked
+  // link lands where it points instead of always on Dashboard.
+  const [activeTab, setActiveTab] = useState<DatabaseTab>(() =>
+    tabFromPath(window.location.pathname)
+  );
+  const [visitedTabs, setVisitedTabs] = useState<DatabaseTab[]>(() => [activeTab]);
   const scrollByTab = useRef(new Map<DatabaseTab, number>());
   const { staff, unlock } = useAuth();
 
@@ -84,7 +89,7 @@ function AppContent() {
     window.scrollTo(0, scrollByTab.current.get(activeTab) ?? 0);
   }, [activeTab]);
 
-  const navigate = useCallback(
+  const showTab = useCallback(
     (tab: DatabaseTab) => {
       scrollByTab.current.set(activeTab, window.scrollY);
       setVisitedTabs((prev) => (prev.includes(tab) ? prev : [...prev, tab]));
@@ -92,6 +97,35 @@ function AppContent() {
     },
     [activeTab]
   );
+
+  /** In-app navigation (sidebar, page links): one browser history entry
+   * per page change, so Back/Forward step through pages. */
+  const navigate = useCallback(
+    (tab: DatabaseTab) => {
+      if (tab !== activeTab) window.history.pushState(null, "", pathForTab(tab));
+      showTab(tab);
+    },
+    [activeTab, showTab]
+  );
+
+  // Back/Forward only changes the URL — follow it to that page.
+  useEffect(() => {
+    const onPopState = () => showTab(tabFromPath(window.location.pathname));
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [showTab]);
+
+  // An unknown or non-canonical URL (e.g. "/typo", "/dashboard") was
+  // opened as Dashboard — make the address bar say so.
+  useEffect(() => {
+    // Scroll is restored per page by the layout effect above; the
+    // browser's own restoration on Back/Forward would fight it.
+    window.history.scrollRestoration = "manual";
+    const canonical = pathForTab(tabFromPath(window.location.pathname));
+    if (window.location.pathname !== canonical) {
+      window.history.replaceState(null, "", canonical + window.location.search + window.location.hash);
+    }
+  }, []);
 
   if (!staff) {
     return <PinGate onUnlock={unlock} />;
