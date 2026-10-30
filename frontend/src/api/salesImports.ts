@@ -1,5 +1,6 @@
 import { API_URL } from "./config";
-import * as XLSX from "xlsx";
+// xlsx (~400 KB) is imported on demand in parseSalesReportFile, so
+// it only downloads when someone actually imports a sales report.
 import {
   ParsedSalesImport,
   SalesImportDetail,
@@ -164,7 +165,7 @@ export function parseMajooSalesReport(fileName: string, sheetRows: unknown[][]):
 /** Reads a File (from an <input type="file">) and parses it as a
  * Majoo sales report, entirely client-side. */
 export async function parseSalesReportFile(file: File): Promise<ParsedSalesImport> {
-  const buffer = await file.arrayBuffer();
+  const [buffer, XLSX] = await Promise.all([file.arrayBuffer(), import("xlsx")]);
   const workbook = XLSX.read(buffer, { type: "array" });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: null });

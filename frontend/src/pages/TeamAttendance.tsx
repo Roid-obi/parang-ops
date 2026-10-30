@@ -28,6 +28,7 @@ import {
   TodayStatus,
 } from "../types/attendance";
 import { DatabaseTab } from "../types/navigation";
+import { useDebouncedValue } from "../utils/useDebouncedValue";
 
 type LocalTab = "roster" | "history";
 const ROSTER_PAGE_SIZE = 100; // reference screenshot shows an un-paginated grid
@@ -149,6 +150,7 @@ function RosterTab({
 }) {
   const [staff, setStaff] = useState<Staff[]>([]);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const [filters, setFilters] = useState<StaffFilters>(EMPTY_STAFF_FILTERS);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -159,14 +161,14 @@ function RosterTab({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchStaff(search, filters, 1, ROSTER_PAGE_SIZE);
+      const data = await fetchStaff(debouncedSearch, filters, 1, ROSTER_PAGE_SIZE);
       setStaff(data.items);
     } catch (err) {
       console.error("Failed to load staff:", err);
     } finally {
       setLoading(false);
     }
-  }, [search, filters]);
+  }, [debouncedSearch, filters]);
 
   useEffect(() => {
     load();
@@ -256,6 +258,7 @@ function HistoryTab({
 }) {
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const [filters, setFilters] = useState<AttendanceFilters>(EMPTY_ATTENDANCE_FILTERS);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const [page, setPage] = useState(1);
@@ -271,7 +274,7 @@ function HistoryTab({
   const loadLogs = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchAttendanceLogs(search, filters, page, HISTORY_PAGE_SIZE);
+      const data = await fetchAttendanceLogs(debouncedSearch, filters, page, HISTORY_PAGE_SIZE);
       setLogs(data.items);
       setTotalPages(data.pagination.totalPages || 1);
       setTotal(data.pagination.total);
@@ -280,7 +283,7 @@ function HistoryTab({
     } finally {
       setLoading(false);
     }
-  }, [search, filters, page]);
+  }, [debouncedSearch, filters, page]);
 
   const loadTodayStatus = useCallback(async () => {
     try {

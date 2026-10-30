@@ -4,6 +4,7 @@ node_modules/
 # Environment Variables
 .env
 .env.*.local
+.env.backup
 
 # Python
 __pycache__/

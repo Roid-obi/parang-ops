@@ -6,6 +6,7 @@ import { categoryPillClasses } from "../../utils/categoryPillColor";
 import SupplierStatusBadge from "./SupplierStatusBadge";
 import SupplierInfoCard from "./SupplierInfoCard";
 import SupplierStatsCard from "./SupplierStatsCard";
+import { useDebouncedValue } from "../../utils/useDebouncedValue";
 
 interface SupplierDetailsModalProps {
   supplierId: string;
@@ -32,16 +33,17 @@ export default function SupplierDetailsModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
 
   useEffect(() => {
     setLoading(true);
-    fetchSupplierById(supplierId, search)
+    fetchSupplierById(supplierId, debouncedSearch)
       .then(setDetail)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load supplier"))
       .finally(() => setLoading(false));
     // Re-fetches per keystroke — same simplicity tradeoff as Category
     // List's own Detail modal (fine at this app's data scale).
-  }, [supplierId, search]);
+  }, [supplierId, debouncedSearch]);
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">

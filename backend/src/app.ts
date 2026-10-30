@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import compression from "compression";
 import ingredientRoutes from "./routes/ingredientRoutes";
 import preparedIngredientRoutes from "./routes/preparedIngredientRoutes";
 import menuRoutes from "./routes/menuRoutes";
@@ -26,6 +27,16 @@ import { actorMiddleware } from "./middleware/actor";
 const app = express();
 
 app.use(cors());
+// List endpoints return large JSON (staff photos are inline data URLs),
+// which gzips several-fold. The POS event stream is skipped: compression
+// buffers output, which would hold SSE events back.
+app.use(
+  compression({
+    filter: (req, res) =>
+      !String(res.getHeader("Content-Type") ?? "").includes("text/event-stream") &&
+      compression.filter(req, res),
+  })
+);
 app.use(express.json({ limit: "10mb" }));
 app.use(actorMiddleware);
 

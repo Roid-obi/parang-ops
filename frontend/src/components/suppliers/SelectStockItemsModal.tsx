@@ -4,6 +4,7 @@ import { fetchAllIngredients } from "../../api/ingredients";
 import { SupplierLinkedItem } from "../../types/supplier";
 import { categoryPillClasses } from "../../utils/categoryPillColor";
 import useLockBodyScroll from "../useLockBodyScroll";
+import { useDebouncedValue } from "../../utils/useDebouncedValue";
 
 interface SelectStockItemsModalProps {
   /** Ids already linked, so re-opening this modal (e.g. to add more
@@ -37,6 +38,7 @@ export default function SelectStockItemsModal({
   const [items, setItems] = useState<SupplierLinkedItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   // Keyed by id, NOT a plain id set filtered against the visible rows:
   // `items` only ever holds the CURRENT search's results, so picking
   // something, searching again and picking something else used to drop
@@ -47,7 +49,7 @@ export default function SelectStockItemsModal({
 
   useEffect(() => {
     setLoading(true);
-    fetchAllIngredients(search)
+    fetchAllIngredients(debouncedSearch)
       .then((rows) =>
         setItems(
           rows
@@ -69,7 +71,7 @@ export default function SelectStockItemsModal({
       )
       .catch((err) => console.error("Failed to load stock items:", err))
       .finally(() => setLoading(false));
-  }, [search, currentSupplierId]);
+  }, [debouncedSearch, currentSupplierId]);
 
   // Seeds the pre-ticked rows once the first fetch lands — the parent
   // only passes ids, and the full rows live in `items`.

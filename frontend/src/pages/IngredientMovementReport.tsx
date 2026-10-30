@@ -10,6 +10,7 @@ import { DatabaseTab } from "../types/navigation";
 import { LedgerCategory, LedgerRow, MovementSummary } from "../types/ingredientMovement";
 import { fetchMovementLedger, fetchMovementSummary } from "../api/ingredientMovement";
 import { exportToExcel, exportToPdf, ExportColumn } from "../utils/exportTable";
+import { useDebouncedValue } from "../utils/useDebouncedValue";
 
 const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
 const MONTH_NAMES = [
@@ -86,6 +87,7 @@ export default function IngredientMovementReportPage({
   const [month, setMonth] = useState<number | "">(new Date().getMonth());
   const [category, setCategory] = useState<LedgerCategory | "">("");
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
 
   const [summary, setSummary] = useState<MovementSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
@@ -115,7 +117,7 @@ export default function IngredientMovementReportPage({
 
   useEffect(() => {
     setPage(1);
-  }, [startDate, endDate, category, search]);
+  }, [startDate, endDate, category, debouncedSearch]);
 
   useEffect(() => {
     let cancelled = false;
@@ -124,7 +126,7 @@ export default function IngredientMovementReportPage({
       startDate,
       endDate,
       category: category || undefined,
-      search: search || undefined,
+      search: debouncedSearch || undefined,
       page,
       pageSize: PAGE_SIZE,
     })
@@ -141,7 +143,7 @@ export default function IngredientMovementReportPage({
     return () => {
       cancelled = true;
     };
-  }, [startDate, endDate, category, search, page]);
+  }, [startDate, endDate, category, debouncedSearch, page]);
 
   const summaryLines = summary
     ? [

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Wallet, ShoppingBasket, AlertTriangle, ShieldCheck } from "lucide-react";
 import TopBar from "../components/TopBar";
 import KPICard from "../components/KPICard";
@@ -205,6 +205,7 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
    * guess before it knows what data exists. */
   const [month, setMonth] = useState<DashboardMonth>("");
   const [reloadToken, setReloadToken] = useState(0);
+  const adoptedMonth = useRef<DashboardMonth | null>(null);
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -215,6 +216,13 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
   // Aborting the in-flight request on every month change keeps a slow
   // response from landing after (and overwriting) a newer one.
   useEffect(() => {
+    // The month we just adopted from the server's own response — its
+    // data is already on screen, so don't fetch the same month twice.
+    if (adoptedMonth.current !== null && adoptedMonth.current === month) {
+      adoptedMonth.current = null;
+      return;
+    }
+    adoptedMonth.current = null;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
@@ -223,7 +231,10 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
         setData(result);
         // Adopt whichever month the server resolved to, so the picker
         // shows what is actually on screen from the very first load.
-        setMonth(result.filters.month);
+        if (result.filters.month !== month) {
+          adoptedMonth.current = result.filters.month;
+          setMonth(result.filters.month);
+        }
         setLoading(false);
       })
       .catch((err: unknown) => {

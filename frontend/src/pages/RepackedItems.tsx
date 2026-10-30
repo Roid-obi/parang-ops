@@ -33,6 +33,7 @@ import {
 } from "../types/repackedItem";
 import { DatabaseTab } from "../types/navigation";
 import { formatUnitCost } from "../utils/formatCost";
+import { useDebouncedValue } from "../utils/useDebouncedValue";
 
 const PAGE_SIZE = 20;
 
@@ -90,6 +91,7 @@ interface RepackedItemsPageProps {
 export default function RepackedItemsPage({ onNavigateTab }: RepackedItemsPageProps) {
   const [items, setItems] = useState<RepackedItem[]>([]);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -110,7 +112,7 @@ export default function RepackedItemsPage({ onNavigateTab }: RepackedItemsPagePr
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchRepackedItems(search, page, PAGE_SIZE, filters);
+      const data = await fetchRepackedItems(debouncedSearch, page, PAGE_SIZE, filters);
       setItems(data.items);
       setTotalPages(data.pagination.totalPages || 1);
     } catch (err) {
@@ -118,7 +120,7 @@ export default function RepackedItemsPage({ onNavigateTab }: RepackedItemsPagePr
     } finally {
       setLoading(false);
     }
-  }, [search, page, filters]);
+  }, [debouncedSearch, page, filters]);
 
   useEffect(() => {
     load();

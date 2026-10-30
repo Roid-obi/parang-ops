@@ -1,6 +1,6 @@
-import * as XLSX from "xlsx";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+// xlsx, jspdf and jspdf-autotable are ~1 MB together and only needed
+// once someone clicks Export, so each function imports its own on
+// demand instead of every page shipping them up front.
 
 export interface ExportColumn {
   header: string;
@@ -22,13 +22,14 @@ function todayStamp() {
  * row before the real header — optional and backward-compatible, so
  * every existing caller that doesn't pass it is unaffected.
  */
-export function exportToExcel(
+export async function exportToExcel(
   baseFilename: string,
   sheetName: string,
   columns: ExportColumn[],
   rows: Record<string, unknown>[],
   summaryLines?: { label: string; value: string }[]
 ) {
+  const XLSX = await import("xlsx");
   const headerRow = columns.map((c) => c.header);
   const dataRows = rows.map((row) => columns.map((c) => row[c.key] ?? ""));
 
@@ -66,13 +67,17 @@ export function exportToExcel(
  * title and the table (e.g. "Net Income: Rp X") — optional and
  * backward-compatible.
  */
-export function exportToPdf(
+export async function exportToPdf(
   baseFilename: string,
   title: string,
   columns: ExportColumn[],
   rows: Record<string, unknown>[],
   summaryLines?: { label: string; value: string }[]
 ) {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
   const doc = new jsPDF({ orientation: "landscape" });
 
   doc.setFontSize(14);

@@ -5,7 +5,12 @@
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  // DATABASE_URL → Supabase transaction pooler (port 6543, pgbouncer=true)
+  // so short-lived requests share a handful of server connections instead
+  // of each pinning one of session mode's 15 slots. Migrations need a
+  // real session, so they go through DIRECT_URL (port 5432) instead.
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 generator client {

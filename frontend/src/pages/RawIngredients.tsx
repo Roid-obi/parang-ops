@@ -48,6 +48,7 @@ import { EMPTY_FILTERS, FilterState, RawIngredient } from "../types/ingredient";
 import { EMPTY_PURCHASE_FILTERS, PurchaseFilterState } from "../types/purchase";
 import { PackedStock } from "../types/packedStock";
 import { DatabaseTab } from "../types/navigation";
+import { useDebouncedValue } from "../utils/useDebouncedValue";
 
 /** Repacked Stock is the only tab that still paginates — Stock List
  * and Stock Purchase both render their whole filtered list at once. */
@@ -245,6 +246,7 @@ export default function RawIngredientsPage({
       function StockListTab({ tab, onSwitchTab }: TabProps) {
         const [ingredients, setIngredients] = useState<RawIngredient[]>([]);
         const [search, setSearch] = useState("");
+        const debouncedSearch = useDebouncedValue(search);
         const [loading, setLoading] = useState(true);
 
         const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
@@ -269,7 +271,7 @@ export default function RawIngredientsPage({
             // item matching the current search/filters at once, so this is
             // the same call Export already made.
             const [items, overview] = await Promise.all([
-              fetchAllIngredients(search, filters),
+              fetchAllIngredients(debouncedSearch, filters),
               fetchStockStatusOverview(),
             ]);
             setIngredients(items);
@@ -287,7 +289,7 @@ export default function RawIngredientsPage({
           } finally {
             setLoading(false);
           }
-        }, [search, filters]);
+        }, [debouncedSearch, filters]);
 
         useEffect(() => {
           load();
@@ -617,6 +619,7 @@ export default function RawIngredientsPage({
     function StockPurchaseTab({ onOpenStatus }: TabProps) {
       const [ingredients, setIngredients] = useState<RawIngredient[]>([]);
       const [search, setSearch] = useState("");
+      const debouncedSearch = useDebouncedValue(search);
       const [loading, setLoading] = useState(true);
       const [viewingIngredient, setViewingIngredient] = useState<RawIngredient | null>(null);
       const [editingIngredient, setEditingIngredient] = useState<RawIngredient | null>(null);
@@ -634,14 +637,14 @@ export default function RawIngredientsPage({
       const load = useCallback(async () => {
         setLoading(true);
         try {
-          const data = await fetchAllIngredientsForPurchase(filters, search);
+          const data = await fetchAllIngredientsForPurchase(filters, debouncedSearch);
           setIngredients(data);
         } catch (err) {
           console.error("Failed to load ingredients:", err);
         } finally {
           setLoading(false);
         }
-      }, [search, filters]);
+      }, [debouncedSearch, filters]);
 
       useEffect(() => {
         load();
@@ -842,6 +845,7 @@ export default function RawIngredientsPage({
   function RepackedStockTab({ onOpenStatus }: TabProps) {
     const [items, setItems] = useState<PackedStock[]>([]);
     const [search, setSearch] = useState("");
+    const debouncedSearch = useDebouncedValue(search);
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
     const [total, setTotal] = useState(0);
@@ -852,7 +856,7 @@ export default function RawIngredientsPage({
     const load = useCallback(async () => {
       setLoading(true);
       try {
-        const data = await fetchPackedStocks(search, page, PAGE_SIZE);
+        const data = await fetchPackedStocks(debouncedSearch, page, PAGE_SIZE);
         setItems(data.items);
         setTotalPages(data.pagination.totalPages || 1);
         setTotal(data.pagination.total);
@@ -861,7 +865,7 @@ export default function RawIngredientsPage({
       } finally {
         setLoading(false);
       }
-    }, [search, page]);
+    }, [debouncedSearch, page]);
 
     useEffect(() => {
       load();

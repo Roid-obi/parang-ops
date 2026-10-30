@@ -20,6 +20,7 @@ import { exportToExcel, exportToPdf, ExportColumn } from "../utils/exportTable";
 import { fetchMenus, deleteMenu as deleteMenuApi, resetProductsData } from "../api/menus";
 import { Menu, MenuSegment, MENU_SEGMENT_LABELS, MenuSummary } from "../types/menu";
 import { DatabaseTab } from "../types/navigation";
+import { useDebouncedValue } from "../utils/useDebouncedValue";
 
 /** No pagination on Products — the grid shows every product matching
  * the current search/segment at once, so this is just a ceiling high
@@ -74,6 +75,7 @@ export default function ProductsPage({ onNavigateTab }: ProductsPageProps) {
   const [menus, setMenus] = useState<Menu[]>([]);
   const [summary, setSummary] = useState<MenuSummary>(EMPTY_SUMMARY);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const [segment, setSegment] = useState<MenuSegment | "">("");
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const [total, setTotal] = useState(0);
@@ -88,7 +90,7 @@ export default function ProductsPage({ onNavigateTab }: ProductsPageProps) {
   const loadMenus = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchMenus(search, 1, ALL_PRODUCTS_LIMIT, segment);
+      const data = await fetchMenus(debouncedSearch, 1, ALL_PRODUCTS_LIMIT, segment);
       setMenus(data.items);
       setTotal(data.pagination.total);
       setSummary(data.summary);
@@ -97,7 +99,7 @@ export default function ProductsPage({ onNavigateTab }: ProductsPageProps) {
     } finally {
       setLoading(false);
     }
-  }, [search, segment]);
+  }, [debouncedSearch, segment]);
 
   useEffect(() => {
     loadMenus();

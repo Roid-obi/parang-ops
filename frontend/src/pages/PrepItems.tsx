@@ -33,6 +33,7 @@ import {
 } from "../types/prepItem";
 import { DatabaseTab } from "../types/navigation";
 import { formatUnitCost } from "../utils/formatCost";
+import { useDebouncedValue } from "../utils/useDebouncedValue";
 
 const PAGE_SIZE = 20;
 
@@ -80,6 +81,7 @@ interface PrepItemsPageProps {
 export default function PrepItemsPage({ onNavigateTab }: PrepItemsPageProps) {
   const [items, setItems] = useState<PrepItem[]>([]);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -99,7 +101,7 @@ export default function PrepItemsPage({ onNavigateTab }: PrepItemsPageProps) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchPrepItems(search, page, PAGE_SIZE, filters);
+      const data = await fetchPrepItems(debouncedSearch, page, PAGE_SIZE, filters);
       setItems(data.items);
       setTotalPages(data.pagination.totalPages || 1);
     } catch (err) {
@@ -107,7 +109,7 @@ export default function PrepItemsPage({ onNavigateTab }: PrepItemsPageProps) {
     } finally {
       setLoading(false);
     }
-  }, [search, page, filters]);
+  }, [debouncedSearch, page, filters]);
 
   useEffect(() => {
     load();

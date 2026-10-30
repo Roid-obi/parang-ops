@@ -7,6 +7,7 @@ import ActivityLogFilterPanel from "../components/ActivityLogFilterPanel";
 import { fetchActivityLog } from "../api/activityLog";
 import { ActivityLogEntry, ActivityLogFilterState, EMPTY_ACTIVITY_LOG_FILTERS } from "../types/activityLog";
 import { DatabaseTab } from "../types/navigation";
+import { useDebouncedValue } from "../utils/useDebouncedValue";
 
 const PAGE_SIZE = 20;
 
@@ -55,6 +56,7 @@ export default function ActivityLogPage({
   const [items, setItems] = useState<ActivityLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
@@ -65,7 +67,7 @@ export default function ActivityLogPage({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchActivityLog(search, page, PAGE_SIZE, filters);
+      const data = await fetchActivityLog(debouncedSearch, page, PAGE_SIZE, filters);
       setItems(data.items);
       setTotalPages(data.pagination.totalPages || 1);
       setTotal(data.pagination.total);
@@ -74,7 +76,7 @@ export default function ActivityLogPage({
     } finally {
       setLoading(false);
     }
-  }, [search, page, filters]);
+  }, [debouncedSearch, page, filters]);
 
   useEffect(() => {
     load();

@@ -30,6 +30,7 @@ import {
   ProductCategory,
 } from "../types/category";
 import { DatabaseTab } from "../types/navigation";
+import { useDebouncedValue } from "../utils/useDebouncedValue";
 
 const PAGE_SIZE = 20;
 
@@ -197,6 +198,7 @@ function InventoryCategoriesTab({
 }) {
   const [items, setItems] = useState<InventoryCategory[]>([]);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
@@ -212,7 +214,7 @@ function InventoryCategoriesTab({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchInventoryCategories(search, page, PAGE_SIZE, filters);
+      const data = await fetchInventoryCategories(debouncedSearch, page, PAGE_SIZE, filters);
       setItems(data.items);
       setTotalPages(data.pagination.totalPages || 1);
       setTotal(data.pagination.total);
@@ -221,7 +223,7 @@ function InventoryCategoriesTab({
     } finally {
       setLoading(false);
     }
-  }, [search, page, filters]);
+  }, [debouncedSearch, page, filters]);
 
   useEffect(() => {
     load();
@@ -456,6 +458,7 @@ function SimpleCategoriesTab({
   const config = SIMPLE_KINDS[kind];
   const [items, setItems] = useState<(ProductCategory | PrepCategory)[]>([]);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
@@ -471,7 +474,7 @@ function SimpleCategoriesTab({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await config.fetchPage(search, page, PAGE_SIZE, statusFilter);
+      const data = await config.fetchPage(debouncedSearch, page, PAGE_SIZE, statusFilter);
       setItems(data.items);
       setTotalPages(data.pagination.totalPages || 1);
       setTotal(data.pagination.total);
@@ -480,7 +483,7 @@ function SimpleCategoriesTab({
     } finally {
       setLoading(false);
     }
-  }, [config, kind, search, page, statusFilter]);
+  }, [config, kind, debouncedSearch, page, statusFilter]);
 
   useEffect(() => {
     load();

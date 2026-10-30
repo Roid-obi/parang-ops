@@ -25,6 +25,7 @@ import {
   SupplierFilterState,
 } from "../types/supplier";
 import { DatabaseTab } from "../types/navigation";
+import { useDebouncedValue } from "../utils/useDebouncedValue";
 
 const PAGE_SIZE = 20;
 
@@ -59,6 +60,7 @@ interface SuppliersPageProps {
 export default function SuppliersPage({ onNavigateTab }: SuppliersPageProps) {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -80,7 +82,7 @@ export default function SuppliersPage({ onNavigateTab }: SuppliersPageProps) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchSuppliers(search, page, PAGE_SIZE, filters);
+      const data = await fetchSuppliers(debouncedSearch, page, PAGE_SIZE, filters);
       setSuppliers(data.items);
       setTotalPages(data.pagination.totalPages || 1);
     } catch (err) {
@@ -88,7 +90,7 @@ export default function SuppliersPage({ onNavigateTab }: SuppliersPageProps) {
     } finally {
       setLoading(false);
     }
-  }, [search, page, filters]);
+  }, [debouncedSearch, page, filters]);
 
   useEffect(() => {
     load();

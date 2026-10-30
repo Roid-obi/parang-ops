@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import * as XLSX from "xlsx";
+// xlsx (~400 KB) is imported on demand inside each function below, so
+// it only downloads when someone actually imports a file.
 import { X, UploadCloud, FileSpreadsheet, Loader2, AlertTriangle, Download } from "lucide-react";
 import { importStockList, ImportRow, ImportResult } from "../api/stockImport";
 import useLockBodyScroll from "./useLockBodyScroll";
@@ -46,7 +47,8 @@ interface ParsedFile {
 /** Reads the workbook into typed rows. Throws with a readable message
  * if the file doesn't look like the template at all — a wrong sheet or
  * missing headers is a file-level problem, not a row-level one. */
-function parseWorkbook(data: ArrayBuffer): ParsedFile {
+async function parseWorkbook(data: ArrayBuffer): Promise<ParsedFile> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.read(data, { type: "array" });
 
   const sheetName = wb.SheetNames.includes(SHEET_NAME)
@@ -136,7 +138,8 @@ function parseWorkbook(data: ArrayBuffer): ParsedFile {
 }
 
 /** Builds the downloadable Import Error Report. */
-function downloadErrorReport(errors: { rowNumber: number; error: string }[]) {
+async function downloadErrorReport(errors: { rowNumber: number; error: string }[]) {
+  const XLSX = await import("xlsx");
   const ws = XLSX.utils.json_to_sheet(
     errors.map((e) => ({ Row: e.rowNumber, Error: e.error }))
   );
@@ -198,7 +201,7 @@ export default function ImportStockListModal({
     setResult(null);
     try {
       // The uploaded file itself is only ever read, never written back.
-      const parsed = parseWorkbook(await file.arrayBuffer());
+      const parsed = await parseWorkbook(await file.arrayBuffer());
       if (parsed.rows.length === 0) {
         throw new Error("No filled-in rows found — every data row in the sheet is empty.");
       }
