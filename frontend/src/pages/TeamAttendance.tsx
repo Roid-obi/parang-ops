@@ -29,6 +29,7 @@ import {
 } from "../types/attendance";
 import { DatabaseTab } from "../types/navigation";
 import { useDebouncedValue } from "../utils/useDebouncedValue";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 type LocalTab = "roster" | "history";
 const ROSTER_PAGE_SIZE = 100; // reference screenshot shows an un-paginated grid
@@ -174,6 +175,9 @@ function RosterTab({
     load();
   }, [load]);
 
+
+  useRefreshOnShow(load);
+
   // Reload whenever a staff member is added via the header's "Add
   // Staff" button (that modal now lives one level up, alongside the
   // title, per the merged layout).
@@ -226,7 +230,7 @@ function RosterTab({
         )}
       </TopBarPortal>
 
-      {loading ? (
+      {loading && staff.length === 0 ? (
         <p className="text-sm text-parang-subtle">Loading team...</p>
       ) : staff.length === 0 ? (
         <p className="text-sm text-parang-subtle">No staff found.</p>
@@ -298,9 +302,14 @@ function HistoryTab({
     loadLogs();
   }, [loadLogs]);
 
+
+  useRefreshOnShow(loadLogs);
+
   useEffect(() => {
     loadTodayStatus();
   }, [loadTodayStatus]);
+
+  useRefreshOnShow(loadTodayStatus);
 
   function handleDone(message: string) {
     setToast(message);
@@ -413,7 +422,7 @@ function HistoryTab({
           <span>Status</span>
         </div>
 
-        {loading ? (
+        {loading && logs.length === 0 ? (
           <p className="text-sm text-parang-subtle px-6 py-6">Loading logs...</p>
         ) : logs.length === 0 ? (
           <p className="text-sm text-parang-subtle px-6 py-6">No attendance logs found.</p>

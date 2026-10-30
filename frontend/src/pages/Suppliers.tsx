@@ -26,6 +26,7 @@ import {
 } from "../types/supplier";
 import { DatabaseTab } from "../types/navigation";
 import { useDebouncedValue } from "../utils/useDebouncedValue";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 const PAGE_SIZE = 20;
 
@@ -95,6 +96,9 @@ export default function SuppliersPage({ onNavigateTab }: SuppliersPageProps) {
   useEffect(() => {
     load();
   }, [load]);
+
+
+  useRefreshOnShow(load);
 
   useEffect(() => {
     fetchSupplierFilterOptions()
@@ -248,7 +252,7 @@ export default function SuppliersPage({ onNavigateTab }: SuppliersPageProps) {
           {/* Divider — separates the header/action area from the table. */}
         </PageHeader>
 
-        {loading ? (
+        {loading && suppliers.length === 0 ? (
           <p className="text-sm text-parang-subtle">Loading suppliers...</p>
         ) : suppliers.length === 0 ? (
           <p className="text-sm text-parang-subtle">No suppliers found.</p>

@@ -15,6 +15,7 @@ import { fetchAllStaff } from "../api/staff";
 import { CleanUpSession, CleanUpTask, SESSION_LABELS, SESSION_ORDER } from "../types/cleanUpLog";
 import { Staff } from "../types/staff";
 import { DatabaseTab } from "../types/navigation";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 const SESSION_ICONS: Record<CleanUpSession, React.ReactNode> = {
   MORNING: <Sunrise className="w-5 h-5 text-amber-500" />,
@@ -99,6 +100,9 @@ export default function CleanUpLogPage({ onNavigateTab }: CleanUpLogPageProps) {
   useEffect(() => {
     load();
   }, [load]);
+
+
+  useRefreshOnShow(load);
 
   useEffect(() => {
     fetchAllStaff()
@@ -276,7 +280,7 @@ export default function CleanUpLogPage({ onNavigateTab }: CleanUpLogPageProps) {
           </div>
         </div>
 
-        {loading ? (
+        {loading && tasks.length === 0 ? (
           <p className="text-sm text-parang-subtle">Loading tasks...</p>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

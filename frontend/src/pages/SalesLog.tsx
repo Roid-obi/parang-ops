@@ -25,6 +25,7 @@ import {
 } from "../api/salesImports";
 import { SalesImportDetail, SalesImportRow, SalesImportSummary } from "../types/salesImport";
 import { DatabaseTab } from "../types/navigation";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 function formatRupiah(value: number) {
   return `Rp ${Math.round(value).toLocaleString("id-ID")}`;
@@ -149,6 +150,9 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
     loadImports();
   }, [loadImports]);
 
+
+  useRefreshOnShow(loadImports);
+
   const loadDetail = useCallback(() => {
     if (!selectedId) {
       setDetail(null);
@@ -164,6 +168,9 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
   useEffect(() => {
     loadDetail();
   }, [loadDetail]);
+
+
+  useRefreshOnShow(loadDetail);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -340,7 +347,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
           </div>
         </div>
 
-        {loadingList ? (
+        {loadingList && imports.length === 0 ? (
           <p className="text-sm text-parang-subtle">Loading sales imports...</p>
         ) : imports.length === 0 ? (
           <div className="bg-white rounded-lg border border-parang-outline/30 p-10 text-center">
@@ -356,7 +363,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
               Import Data
             </button>
           </div>
-        ) : loadingDetail || !detail || !metrics ? (
+        ) : (loadingDetail && detail?.id !== selectedId) || !detail || !metrics ? (
           <p className="text-sm text-parang-subtle">Loading period data...</p>
         ) : (
           <>

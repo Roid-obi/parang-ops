@@ -34,6 +34,7 @@ import {
 import { DatabaseTab } from "../types/navigation";
 import { formatUnitCost } from "../utils/formatCost";
 import { useDebouncedValue } from "../utils/useDebouncedValue";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 const PAGE_SIZE = 20;
 
@@ -125,6 +126,9 @@ export default function RepackedItemsPage({ onNavigateTab }: RepackedItemsPagePr
   useEffect(() => {
     load();
   }, [load]);
+
+
+  useRefreshOnShow(load);
 
   // Refetched alongside the list rather than once on mount — adding or
   // deleting an item changes which types/categories/sources are still
@@ -258,7 +262,7 @@ export default function RepackedItemsPage({ onNavigateTab }: RepackedItemsPagePr
           </div>
         </PageHeader>
 
-        {loading ? (
+        {loading && items.length === 0 ? (
           <p className="text-sm text-parang-subtle">Loading repacked items...</p>
         ) : items.length === 0 ? (
           <p className="text-sm text-parang-subtle">

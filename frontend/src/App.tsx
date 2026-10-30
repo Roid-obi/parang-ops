@@ -1,7 +1,9 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import PinGate from "./components/PinGate";
+import NetworkActivityBar from "./components/NetworkActivityBar";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { PageActivityProvider } from "./context/PageActivityContext";
 import { DatabaseTab } from "./types/navigation";
 
 /* Each page is its own chunk, so the first load only downloads the
@@ -55,6 +57,8 @@ function PageFallback() {
 
 function AppContent() {
   const [activeTab, setActiveTab] = useState<DatabaseTab>("dashboard");
+  const [visitedTabs, setVisitedTabs] = useState<DatabaseTab[]>(["dashboard"]);
+  const scrollByTab = useRef(new Map<DatabaseTab, number>());
   const { staff, unlock } = useAuth();
 
   useEffect(() => {
@@ -63,58 +67,95 @@ function AppContent() {
     idle(preloadAllPages);
   }, [staff]);
 
+  // Locking unmounts every page (PinGate replaces the whole app), so the
+  // next unlock starts from a clean slate rather than the last staff
+  // member's half-filled screens.
+  useEffect(() => {
+    if (!staff) {
+      setVisitedTabs([activeTab]);
+      scrollByTab.current.clear();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [staff]);
+
+  // The window is the scroll container every page shares, so each kept
+  // page's scroll position is saved on leave and put back on return.
+  useLayoutEffect(() => {
+    window.scrollTo(0, scrollByTab.current.get(activeTab) ?? 0);
+  }, [activeTab]);
+
+  const navigate = useCallback(
+    (tab: DatabaseTab) => {
+      scrollByTab.current.set(activeTab, window.scrollY);
+      setVisitedTabs((prev) => (prev.includes(tab) ? prev : [...prev, tab]));
+      setActiveTab(tab);
+    },
+    [activeTab]
+  );
+
   if (!staff) {
     return <PinGate onUnlock={unlock} />;
   }
 
   return (
     <div className="flex min-h-screen bg-parang-bg">
-      <Sidebar activePage={activeTab} onNavigate={setActiveTab} />
-      <Suspense fallback={<PageFallback />}>
-      {(() => {
-        switch (activeTab) {
-          case "category-list":
-            return <CategoryListPage onNavigateTab={setActiveTab} />;
-          case "products":
-            return <ProductsPage onNavigateTab={setActiveTab} />;
-          case "suppliers":
-            return <SuppliersPage onNavigateTab={setActiveTab} />;
-          case "preparation-log":
-            return <PreparationLogPage onNavigateTab={setActiveTab} />;
-          case "stock-list":
-            return <RawIngredientsPage initialTab="stock-list" onNavigateTab={setActiveTab} />;
-          case "repacked-items":
-            return <RepackedItemsPage onNavigateTab={setActiveTab} />;
-          case "prep-items":
-            return <PrepItemsPage onNavigateTab={setActiveTab} />;
-          case "stock-purchase":
-            return <RawIngredientsPage initialTab="stock-purchase" onNavigateTab={setActiveTab} />;
-          case "repacked-stock":
-            return <RawIngredientsPage initialTab="repacked-stock" onNavigateTab={setActiveTab} />;
-          case "staff":
-            return <TeamAttendancePage initialTab="roster" onNavigateTab={setActiveTab} />;
-          case "attendance":
-            return <TeamAttendancePage initialTab="history" onNavigateTab={setActiveTab} />;
-          case "clean-up-log":
-            return <CleanUpLogPage onNavigateTab={setActiveTab} />;
-          case "activity-log":
-            return <ActivityLogPage onNavigateTab={setActiveTab} />;
-          case "sales-log":
-            return <SalesLogPage onNavigateTab={setActiveTab} />;
-          case "usage-log":
-            return <UsageLogPage onNavigateTab={setActiveTab} />;
-          case "waste-log":
-            return <WasteLogPage onNavigateTab={setActiveTab} />;
-          case "ingredient-report":
-            return <IngredientMovementReportPage onNavigateTab={setActiveTab} />;
-          case "dashboard":
-          default:
-            return <DashboardPage onNavigateTab={setActiveTab} />;
-        }
-      })()}
-      </Suspense>
+      <NetworkActivityBar />
+      <Sidebar activePage={activeTab} onNavigate={navigate} />
+      {/* Every page visited stays mounted — only hidden — so returning to
+          it shows its data, filters and pagination instantly instead of
+          refetching from scratch. Pages refresh themselves quietly on
+          return when needed (see useRefreshOnShow). */}
+      {visitedTabs.map((tab) => (
+        <div key={tab} className={tab === activeTab ? "contents" : "hidden"}>
+          <PageActivityProvider value={tab === activeTab}>
+            <Suspense fallback={<PageFallback />}>{renderPage(tab, navigate)}</Suspense>
+          </PageActivityProvider>
+        </div>
+      ))}
     </div>
   );
+}
+
+function renderPage(tab: DatabaseTab, onNavigateTab: (tab: DatabaseTab) => void) {
+  switch (tab) {
+    case "category-list":
+      return <CategoryListPage onNavigateTab={onNavigateTab} />;
+    case "products":
+      return <ProductsPage onNavigateTab={onNavigateTab} />;
+    case "suppliers":
+      return <SuppliersPage onNavigateTab={onNavigateTab} />;
+    case "preparation-log":
+      return <PreparationLogPage onNavigateTab={onNavigateTab} />;
+    case "stock-list":
+      return <RawIngredientsPage initialTab="stock-list" onNavigateTab={onNavigateTab} />;
+    case "repacked-items":
+      return <RepackedItemsPage onNavigateTab={onNavigateTab} />;
+    case "prep-items":
+      return <PrepItemsPage onNavigateTab={onNavigateTab} />;
+    case "stock-purchase":
+      return <RawIngredientsPage initialTab="stock-purchase" onNavigateTab={onNavigateTab} />;
+    case "repacked-stock":
+      return <RawIngredientsPage initialTab="repacked-stock" onNavigateTab={onNavigateTab} />;
+    case "staff":
+      return <TeamAttendancePage initialTab="roster" onNavigateTab={onNavigateTab} />;
+    case "attendance":
+      return <TeamAttendancePage initialTab="history" onNavigateTab={onNavigateTab} />;
+    case "clean-up-log":
+      return <CleanUpLogPage onNavigateTab={onNavigateTab} />;
+    case "activity-log":
+      return <ActivityLogPage onNavigateTab={onNavigateTab} />;
+    case "sales-log":
+      return <SalesLogPage onNavigateTab={onNavigateTab} />;
+    case "usage-log":
+      return <UsageLogPage onNavigateTab={onNavigateTab} />;
+    case "waste-log":
+      return <WasteLogPage onNavigateTab={onNavigateTab} />;
+    case "ingredient-report":
+      return <IngredientMovementReportPage onNavigateTab={onNavigateTab} />;
+    case "dashboard":
+    default:
+      return <DashboardPage onNavigateTab={onNavigateTab} />;
+  }
 }
 
 export default function App() {

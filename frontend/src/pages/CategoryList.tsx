@@ -31,6 +31,7 @@ import {
 } from "../types/category";
 import { DatabaseTab } from "../types/navigation";
 import { useDebouncedValue } from "../utils/useDebouncedValue";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 const PAGE_SIZE = 20;
 
@@ -229,6 +230,9 @@ function InventoryCategoriesTab({
     load();
   }, [load]);
 
+
+  useRefreshOnShow(load);
+
   function applyFilters(next: CategoryFilterState) {
     setFilters(next);
     setFilterPanelOpen(false);
@@ -331,7 +335,7 @@ function InventoryCategoriesTab({
 
       {/* No divider above the table on any of the three tabs — the tab
           bar's own active underline is the only rule here now. */}
-      {loading ? (
+      {loading && items.length === 0 ? (
         <p className="text-sm text-parang-subtle">Loading categories...</p>
       ) : items.length === 0 ? (
         <p className="text-sm text-parang-subtle">No categories found.</p>
@@ -489,6 +493,9 @@ function SimpleCategoriesTab({
     load();
   }, [load]);
 
+
+  useRefreshOnShow(load);
+
   async function handleDelete(category: ProductCategory | PrepCategory) {
     if (!confirm(`Delete "${category.name}"? This can't be undone.`)) return;
     try {
@@ -584,7 +591,7 @@ function SimpleCategoriesTab({
 
       {/* No divider above the table on any of the three tabs — the tab
           bar's own active underline is the only rule here now. */}
-      {loading ? (
+      {loading && items.length === 0 ? (
         <p className="text-sm text-parang-subtle">Loading categories...</p>
       ) : items.length === 0 ? (
         <p className="text-sm text-parang-subtle">No categories found.</p>

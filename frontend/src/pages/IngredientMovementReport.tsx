@@ -11,6 +11,7 @@ import { LedgerCategory, LedgerRow, MovementSummary } from "../types/ingredientM
 import { fetchMovementLedger, fetchMovementSummary } from "../api/ingredientMovement";
 import { exportToExcel, exportToPdf, ExportColumn } from "../utils/exportTable";
 import { useDebouncedValue } from "../utils/useDebouncedValue";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
 const MONTH_NAMES = [
@@ -96,6 +97,8 @@ export default function IngredientMovementReportPage({
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [ledgerLoading, setLedgerLoading] = useState(true);
+  const [refreshToken, setRefreshToken] = useState(0);
+  useRefreshOnShow(() => setRefreshToken((n) => n + 1));
 
   const { startDate, endDate } = useMemo(() => dateRangeFor(year, month), [year, month]);
 
@@ -113,7 +116,7 @@ export default function IngredientMovementReportPage({
     return () => {
       cancelled = true;
     };
-  }, [startDate, endDate]);
+  }, [startDate, endDate, refreshToken]);
 
   useEffect(() => {
     setPage(1);
@@ -143,7 +146,7 @@ export default function IngredientMovementReportPage({
     return () => {
       cancelled = true;
     };
-  }, [startDate, endDate, category, debouncedSearch, page]);
+  }, [startDate, endDate, category, debouncedSearch, page, refreshToken]);
 
   const summaryLines = summary
     ? [
@@ -256,7 +259,7 @@ export default function IngredientMovementReportPage({
         </label>
       </div>
 
-      {summaryLoading ? (
+      {summaryLoading && !summary ? (
         <p className="text-sm text-parang-subtle mb-6">Loading summary...</p>
       ) : summary ? (
         <>
@@ -305,7 +308,7 @@ export default function IngredientMovementReportPage({
 
       <h2 className="text-lg font-semibold text-parang-text mt-8 mb-3">Movement History</h2>
 
-      {ledgerLoading ? (
+      {ledgerLoading && rows.length === 0 ? (
         <p className="text-sm text-parang-subtle">Loading ledger...</p>
       ) : rows.length === 0 ? (
         <p className="text-sm text-parang-subtle">No records match the current search or filters.</p>

@@ -36,6 +36,38 @@ export function clearResponseCache() {
   cache.clear();
 }
 
+/** Changes whenever this device writes anything — lets a kept-alive
+ * page tell, on being shown again, whether its data may be out of date
+ * (see useRefreshOnShow). */
+export function getDataVersion() {
+  return generation;
+}
+
+/* Count of /api requests actually on the network (cache hits excluded),
+ * for NetworkActivityBar — the one app-wide sign that a silent
+ * background refresh is in progress. */
+let inFlight = 0;
+const inFlightListeners = new Set<(count: number) => void>();
+
+export function subscribeInFlight(listener: (count: number) => void) {
+  inFlightListeners.add(listener);
+  listener(inFlight);
+  return () => {
+    inFlightListeners.delete(listener);
+  };
+}
+
+function track(request: Promise<Response>) {
+  inFlight++;
+  inFlightListeners.forEach((l) => l(inFlight));
+  const done = () => {
+    inFlight--;
+    inFlightListeners.forEach((l) => l(inFlight));
+  };
+  request.then(done, done);
+  return request;
+}
+
 function abortError() {
   return new DOMException("The operation was aborted.", "AbortError");
 }
@@ -65,12 +97,13 @@ export function installResponseCache() {
     const method = (init.method ?? "GET").toUpperCase();
     if (method !== "GET") {
       clearResponseCache();
-      return innerFetch(input, init).finally(clearResponseCache);
+      return track(innerFetch(input, init)).finally(clearResponseCache);
     }
 
     const key = input instanceof URL ? input.href : input;
-    if (!key.includes("/api/") || init.cache === "no-store" || init.cache === "reload") {
-      return innerFetch(input, init);
+    if (!key.includes("/api/")) return innerFetch(input, init);
+    if (init.cache === "no-store" || init.cache === "reload") {
+      return track(innerFetch(input, init));
     }
 
     const cached = cache.get(key);
@@ -80,7 +113,7 @@ export function installResponseCache() {
 
     const { signal, ...sharedInit } = init;
     const startedAt = generation;
-    const response = innerFetch(input, sharedInit).then((res) => {
+    const response = track(innerFetch(input, sharedInit)).then((res) => {
       // Errors are never cached — a retry should really retry.
       if ((!res.ok || startedAt !== generation) && cache.get(key)?.response === response) {
         cache.delete(key);

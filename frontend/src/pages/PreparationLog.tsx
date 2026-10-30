@@ -15,6 +15,7 @@ import { EMPTY_PREP_LOG_FILTERS, PrepLogFilterState } from "../types/prepLog";
 import { PrepCategory } from "../types/category";
 import { PrepItem } from "../types/prepItem";
 import { DatabaseTab } from "../types/navigation";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 const RESET_PHRASE = "confirm reset preparation log";
 
@@ -122,6 +123,9 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
   useEffect(() => {
     load();
   }, [load]);
+
+
+  useRefreshOnShow(load);
 
   useEffect(() => {
     fetchActivePrepCategories().then(setCategories).catch(() => {});
@@ -330,7 +334,7 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
           </div>
         </div>
 
-        {loading ? (
+        {loading && items.length === 0 ? (
           <p className="text-sm text-parang-subtle">Loading preparation log...</p>
         ) : visible.length === 0 ? (
           <p className="text-sm text-parang-subtle">

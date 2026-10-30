@@ -8,6 +8,7 @@ import { InventoryAdjustment, AdjustmentCategory } from "../types/inventoryAdjus
 import { fetchAdjustments, deleteAdjustment } from "../api/inventoryAdjustments";
 import { exportToExcel, exportToPdf, ExportColumn } from "../utils/exportTable";
 import NewAdjustmentModal from "./NewAdjustmentModal";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
 const MONTH_NAMES = [
@@ -95,6 +96,7 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
   useEffect(() => {
     load();
   }, [category]);
+  useRefreshOnShow(load);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -178,7 +180,7 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
           </label>
         </div>
 
-        {loading ? (
+        {loading && items.length === 0 ? (
           <p className="text-sm text-parang-subtle">Loading {title.toLowerCase()}...</p>
         ) : visible.length === 0 ? (
           <p className="text-sm text-parang-subtle">No records match the current search or filters.</p>

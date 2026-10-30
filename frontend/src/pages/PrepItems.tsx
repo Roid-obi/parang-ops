@@ -34,6 +34,7 @@ import {
 import { DatabaseTab } from "../types/navigation";
 import { formatUnitCost } from "../utils/formatCost";
 import { useDebouncedValue } from "../utils/useDebouncedValue";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 const PAGE_SIZE = 20;
 
@@ -114,6 +115,9 @@ export default function PrepItemsPage({ onNavigateTab }: PrepItemsPageProps) {
   useEffect(() => {
     load();
   }, [load]);
+
+
+  useRefreshOnShow(load);
 
   // Refetched alongside the list — saving or deleting an item changes
   // which categories/repacked items are still in use.
@@ -240,7 +244,7 @@ export default function PrepItemsPage({ onNavigateTab }: PrepItemsPageProps) {
           </div>
         </PageHeader>
 
-        {loading ? (
+        {loading && items.length === 0 ? (
           <p className="text-sm text-parang-subtle">Loading prep items...</p>
         ) : items.length === 0 ? (
           <p className="text-sm text-parang-subtle">

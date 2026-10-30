@@ -12,6 +12,7 @@ import { fetchDashboard } from "../api/dashboard";
 import { DashboardMonth, DashboardResponse, LowStockRow } from "../types/dashboard";
 import { DatabaseTab } from "../types/navigation";
 import { useAuth } from "../context/AuthContext";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 /* ------------------------------------------------------------------ */
 /* Formatting                                                          */
@@ -206,6 +207,7 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
   const [month, setMonth] = useState<DashboardMonth>("");
   const [reloadToken, setReloadToken] = useState(0);
   const adoptedMonth = useRef<DashboardMonth | null>(null);
+  useRefreshOnShow(() => setReloadToken((n) => n + 1));
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -304,10 +306,12 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
               Try again
             </button>
           </div>
-        ) : loading || !data ? (
+        ) : !data ? (
           <DashboardSkeleton />
         ) : (
-          <div className="space-y-5">
+          <div
+            className={`space-y-5 transition-opacity ${loading ? "pointer-events-none opacity-60" : ""}`}
+          >
             {/* --- Section 1 — Executive KPI --------------------------- */}
             <div className="grid grid-cols-3 gap-5">
               <KPICard

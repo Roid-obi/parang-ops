@@ -21,6 +21,7 @@ import { fetchMenus, deleteMenu as deleteMenuApi, resetProductsData } from "../a
 import { Menu, MenuSegment, MENU_SEGMENT_LABELS, MenuSummary } from "../types/menu";
 import { DatabaseTab } from "../types/navigation";
 import { useDebouncedValue } from "../utils/useDebouncedValue";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 /** No pagination on Products — the grid shows every product matching
  * the current search/segment at once, so this is just a ceiling high
@@ -104,6 +105,9 @@ export default function ProductsPage({ onNavigateTab }: ProductsPageProps) {
   useEffect(() => {
     loadMenus();
   }, [loadMenus]);
+
+
+  useRefreshOnShow(loadMenus);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -304,7 +308,7 @@ export default function ProductsPage({ onNavigateTab }: ProductsPageProps) {
         </PageHeader>
 
         {/* Grid */}
-        {loading ? (
+        {loading && menus.length === 0 ? (
           <p className="text-sm text-parang-subtle">Loading products...</p>
         ) : menus.length === 0 ? (
           <p className="text-sm text-parang-subtle">No products found.</p>

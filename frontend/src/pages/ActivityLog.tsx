@@ -8,6 +8,7 @@ import { fetchActivityLog } from "../api/activityLog";
 import { ActivityLogEntry, ActivityLogFilterState, EMPTY_ACTIVITY_LOG_FILTERS } from "../types/activityLog";
 import { DatabaseTab } from "../types/navigation";
 import { useDebouncedValue } from "../utils/useDebouncedValue";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 const PAGE_SIZE = 20;
 
@@ -81,6 +82,9 @@ export default function ActivityLogPage({
   useEffect(() => {
     load();
   }, [load]);
+
+
+  useRefreshOnShow(load);
 
   function applyFilters(next: ActivityLogFilterState) {
     setFilters(next);
@@ -157,7 +161,7 @@ export default function ActivityLogPage({
         </div>
       </PageHeader>
 
-      {loading ? (
+      {loading && items.length === 0 ? (
         <p className="text-sm text-parang-subtle">Loading activity log...</p>
       ) : items.length === 0 ? (
         <p className="text-sm text-parang-subtle">No activity matches the current search or filters.</p>

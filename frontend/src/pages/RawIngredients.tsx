@@ -49,6 +49,7 @@ import { EMPTY_PURCHASE_FILTERS, PurchaseFilterState } from "../types/purchase";
 import { PackedStock } from "../types/packedStock";
 import { DatabaseTab } from "../types/navigation";
 import { useDebouncedValue } from "../utils/useDebouncedValue";
+import { useRefreshOnShow } from "../context/PageActivityContext";
 
 /** Repacked Stock is the only tab that still paginates — Stock List
  * and Stock Purchase both render their whole filtered list at once. */
@@ -295,6 +296,8 @@ export default function RawIngredientsPage({
           load();
         }, [load]);
 
+        useRefreshOnShow(load);
+
         function openCreateModal() {
           setEditingIngredient(null);
           setModalOpen(true);
@@ -451,7 +454,7 @@ export default function RawIngredientsPage({
 
 
           {/* Table */}
-          {loading ? (
+          {loading && ingredients.length === 0 ? (
             <p className="text-sm text-parang-subtle">Loading stock list...</p>
           ) : ingredients.length === 0 ? (
             <p className="text-sm text-parang-subtle">No items found.</p>
@@ -650,6 +653,8 @@ export default function RawIngredientsPage({
         load();
       }, [load]);
 
+      useRefreshOnShow(load);
+
       function applyFilters(next: PurchaseFilterState) {
         setFilters(next);
         setFilterPanelOpen(false);
@@ -780,7 +785,7 @@ export default function RawIngredientsPage({
           </PageHeader>
 
 
-        {loading ? (
+        {loading && ingredients.length === 0 ? (
           <p className="text-sm text-parang-subtle">Loading stock purchase list...</p>
         ) : ingredients.length === 0 ? (
           <p className="text-sm text-parang-subtle">No items found.</p>
@@ -870,6 +875,8 @@ export default function RawIngredientsPage({
     useEffect(() => {
       load();
     }, [load]);
+
+    useRefreshOnShow(load);
 
     async function handleDelete(item: PackedStock) {
       const confirmed = window.confirm(
@@ -972,7 +979,7 @@ export default function RawIngredientsPage({
         </PageHeader>
 
 
-      {loading ? (
+      {loading && items.length === 0 ? (
         <p className="text-sm text-parang-subtle">Loading repacked stock...</p>
       ) : items.length === 0 ? (
         <p className="text-sm text-parang-subtle">No repacked stock yet.</p>
