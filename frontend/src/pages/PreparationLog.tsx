@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Search, SlidersHorizontal, Plus, RotateCcw } from "lucide-react";
+import { Search, SlidersHorizontal, Plus, RotateCcw, Pencil } from "lucide-react";
 import TopBar from "../components/TopBar";
 import PageHeader from "../components/PageHeader";
 import ExportMenu from "../components/ExportMenu";
@@ -7,11 +7,14 @@ import ResetConfirmModal from "../components/ResetConfirmModal";
 import PrepLogCard from "../components/prepLog/PrepLogCard";
 import AddPrepLogModal from "../components/prepLog/AddPrepLogModal";
 import PrepLogDetailsModal from "../components/prepLog/PrepLogDetailsModal";
+import PrepBatchFormModal from "../components/prepLog/PrepBatchFormModal";
+import { MONTH_NAMES, formatBatchRange } from "../components/prepLog/prepBatchUtils";
+import { fetchPrepBatches } from "../api/prepBatches";
 import { deletePreparedIngredient, fetchLoggedPrepStock } from "../api/preparedIngredients";
 import { fetchActivePrepCategories, fetchAllPrepItems } from "../api/prep";
 import { exportToExcel, exportToPdf, ExportColumn } from "../utils/exportTable";
 import { PreparedIngredient } from "../types/preparedIngredient";
-import { EMPTY_PREP_LOG_FILTERS, PrepLogFilterState } from "../types/prepLog";
+import { EMPTY_PREP_LOG_FILTERS, PrepBatch, PrepLogFilterState } from "../types/prepLog";
 import { PrepCategory } from "../types/category";
 import { PrepItem } from "../types/prepItem";
 import { DatabaseTab } from "../types/navigation";
@@ -23,33 +26,6 @@ const RESET_PHRASE = "confirm reset preparation log";
  * further back than the app has existed. */
 const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
 
-const MONTH_NAMES = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-];
-
-/** 4 fixed "batches" (weeks) per month regardless of its actual length
- * — days 22 onward (including any 29th–31st) all fall into Batch 4, so
- * there are always exactly 4 selectable batches rather than a variable
- * 4 or 5. */
-const BATCHES = [
-  { id: 1, label: "Batch 1 (Week 1)", startDay: 1, endDay: 7 },
-  { id: 2, label: "Batch 2 (Week 2)", startDay: 8, endDay: 14 },
-  { id: 3, label: "Batch 3 (Week 3)", startDay: 15, endDay: 21 },
-  { id: 4, label: "Batch 4 (Week 4)", startDay: 22, endDay: 31 },
-];
-
-/** Inclusive day-of-month window for the current Year/Month/Batch
- * selection — null when no month is picked (show everything). */
-function periodRange(year: number, month: number | "", batch: number | "") {
-  if (month === "") return null;
-  const b = batch === "" ? null : BATCHES.find((x) => x.id === batch)!;
-  const from = new Date(year, month, b ? b.startDay : 1, 0, 0, 0, 0);
-  const to = b
-    ? new Date(year, month, Math.min(b.endDay, new Date(year, month + 1, 0).getDate()), 23, 59, 59, 999)
-    : new Date(year, month + 1, 0, 23, 59, 59, 999);
-  return { from, to };
-}
 
 const EXPORT_COLUMNS: ExportColumn[] = [
   { header: "Item Name", key: "name" },
@@ -95,13 +71,18 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
   const [categories, setCategories] = useState<PrepCategory[]>([]);
   const [prepItems, setPrepItems] = useState<PrepItem[]>([]);
 
-  // Year/Month/Batch bar — narrows the cards to pools last topped up
-  // inside that window. Month/batch both start empty ("all"), so the
-  // page opens showing everything rather than silently hiding whatever
-  // wasn't prepped this week.
+  // Year/Month/Batch bar. Batches are manually-defined rows in the DB
+  // (see PrepBatch), numbered from 1 each month. Picking a month shows
+  // pools with a log filed under any of its batches; picking a batch
+  // narrows to that batch. Month/batch both start empty ("all"), so the
+  // page opens showing everything.
   const [year, setYear] = useState(new Date().getFullYear());
+  /** 0–11, matching the <select>; the API takes 1–12. */
   const [month, setMonth] = useState<number | "">("");
-  const [batch, setBatch] = useState<number | "">("");
+  const [batchId, setBatchId] = useState("");
+  const [batches, setBatches] = useState<PrepBatch[]>([]);
+  const [batchesLoading, setBatchesLoading] = useState(false);
+  const [batchModal, setBatchModal] = useState<{ editing: PrepBatch | null } | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [viewing, setViewing] = useState<PreparedIngredient | null>(null);
@@ -120,12 +101,42 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
     }
   }, []);
 
+  const loadBatches = useCallback(async () => {
+    if (month === "") {
+      setBatches([]);
+      return;
+    }
+    setBatchesLoading(true);
+    try {
+      setBatches(await fetchPrepBatches(year, month + 1));
+    } catch (err) {
+      console.error("Failed to load prep batches:", err);
+      setBatches([]);
+    } finally {
+      setBatchesLoading(false);
+    }
+  }, [year, month]);
+
+  const reloadAll = useCallback(() => {
+    load();
+    loadBatches();
+  }, [load, loadBatches]);
+
   useEffect(() => {
     load();
   }, [load]);
 
+  useEffect(() => {
+    loadBatches();
+  }, [loadBatches]);
 
-  useRefreshOnShow(load);
+  // A selected batch belongs to one year+month — drop it once that
+  // month's list no longer contains it.
+  useEffect(() => {
+    if (batchId && !batchesLoading && !batches.some((b) => b.id === batchId)) setBatchId("");
+  }, [batches, batchId, batchesLoading]);
+
+  useRefreshOnShow(reloadAll);
 
   useEffect(() => {
     fetchActivePrepCategories().then(setCategories).catch(() => {});
@@ -134,7 +145,13 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const range = periodRange(year, month, batch);
+    // Pools with a log filed under the selected batch, or under any of
+    // the selected month's batches. null = no month picked, show all.
+    let inPeriod: Set<string> | null = null;
+    if (month !== "") {
+      const scope = batchId ? batches.filter((b) => b.id === batchId) : batches;
+      inPeriod = new Set(scope.flatMap((b) => b.preparedIngredientIds));
+    }
     return items.filter((item) => {
       if (
         q &&
@@ -147,15 +164,12 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
       if (filters.prepItemId && item.prepItemId !== filters.prepItemId) return false;
       if (filters.stockState === "IN" && item.stok <= 0) return false;
       if (filters.stockState === "OUT" && item.stok > 0) return false;
-      if (range) {
-        // Never prepped at all can't fall inside any period.
-        if (!item.lastLoggedAt) return false;
-        const at = new Date(item.lastLoggedAt);
-        if (at < range.from || at > range.to) return false;
-      }
+      if (inPeriod && !inPeriod.has(item.id)) return false;
       return true;
     });
-  }, [items, search, filters, year, month, batch]);
+  }, [items, search, filters, month, batchId, batches]);
+
+  const selectedBatch = batches.find((b) => b.id === batchId) ?? null;
 
   async function handleDelete(item: PreparedIngredient) {
     const confirmed = window.confirm(
@@ -276,7 +290,10 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
             </span>
             <select
               value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
+              onChange={(e) => {
+                setYear(Number(e.target.value));
+                setBatchId("");
+              }}
               className="input bg-white w-28"
             >
               {YEAR_OPTIONS.map((y) => (
@@ -295,8 +312,8 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
               value={month}
               onChange={(e) => {
                 setMonth(e.target.value === "" ? "" : Number(e.target.value));
-                // A batch without a month means nothing.
-                if (e.target.value === "") setBatch("");
+                // Batches belong to one month — a new month starts unselected.
+                setBatchId("");
               }}
               className="input bg-white w-36"
             >
@@ -314,22 +331,65 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
               Batch Classification
             </span>
             <div className="flex flex-wrap items-center gap-3">
-              {BATCHES.map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  disabled={month === ""}
-                  onClick={() => setBatch((prev) => (prev === b.id ? "" : b.id))}
-                  title={month === "" ? "Pick a month first" : undefined}
-                  className={`px-4 py-2 rounded-md border text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed ${
-                    batch === b.id
-                      ? "bg-accent-primary text-white border-accent-primary"
-                      : "bg-white border-parang-outline text-parang-text hover:bg-gray-50"
-                  }`}
-                >
-                  {b.label}
-                </button>
-              ))}
+              {month === "" ? (
+                <span className="text-sm text-parang-subtle py-2">
+                  Pick a month to see and add its batches.
+                </span>
+              ) : batchesLoading && batches.length === 0 ? (
+                <span className="text-sm text-parang-subtle py-2">Loading batches...</span>
+              ) : (
+                <>
+                  {batches.length === 0 && (
+                    <span className="text-sm text-parang-subtle py-2">No batches this month yet.</span>
+                  )}
+                  {batches.map((b) => {
+                    const active = batchId === b.id;
+                    return (
+                      <div
+                        key={b.id}
+                        className={`flex items-stretch rounded-md border text-sm font-medium overflow-hidden ${
+                          active
+                            ? "bg-accent-primary text-white border-accent-primary"
+                            : "bg-white border-parang-outline text-parang-text"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setBatchId((prev) => (prev === b.id ? "" : b.id))}
+                          title={b.notes ?? undefined}
+                          className={`px-4 py-2 text-left ${active ? "" : "hover:bg-gray-50"}`}
+                        >
+                          Batch {b.batchNumber}
+                          <span className={`ml-1.5 font-normal ${active ? "text-white/80" : "text-parang-subtle"}`}>
+                            ({formatBatchRange(b)})
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBatchModal({ editing: b })}
+                          aria-label={`Edit Batch ${b.batchNumber}`}
+                          title="Edit dates"
+                          className={`px-2 border-l ${
+                            active
+                              ? "border-white/30 hover:bg-white/10"
+                              : "border-parang-outline text-parang-subtle hover:bg-gray-50 hover:text-parang-text"
+                          }`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setBatchModal({ editing: null })}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-md border border-dashed border-accent-primary text-accent-primary text-sm font-medium bg-white hover:bg-parang-highlight"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Batch
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -359,7 +419,30 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
         />
       )}
 
-      {modalOpen && <AddPrepLogModal onClose={() => setModalOpen(false)} onSaved={load} />}
+      {modalOpen && (
+        <AddPrepLogModal
+          onClose={() => setModalOpen(false)}
+          onSaved={reloadAll}
+          defaultYear={month === "" ? undefined : year}
+          defaultMonth={month === "" ? undefined : month + 1}
+          defaultBatchId={selectedBatch?.id}
+        />
+      )}
+
+      {batchModal && month !== "" && (
+        <PrepBatchFormModal
+          year={year}
+          month={month + 1}
+          batches={batches}
+          editing={batchModal.editing}
+          onClose={() => setBatchModal(null)}
+          onSaved={(saved) => {
+            loadBatches();
+            // A brand-new batch becomes the selection, ready to log into.
+            if (saved && !batchModal.editing) setBatchId(saved.id);
+          }}
+        />
+      )}
 
       {resetModalOpen && (
         <ResetConfirmModal

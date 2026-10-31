@@ -18,10 +18,45 @@ export interface PrepLogIngredientRow {
  * — which packs were consumed, how much output it yielded, in what
  * unit — so there's nothing here the modal asks for twice.
  */
+/**
+ * A manually-defined batch within one month (Preparation Log's
+ * "Batch Classification" bar). Numbering restarts at 1 each month;
+ * the date range is free-form and may overlap other batches.
+ */
+export interface PrepBatch {
+  id: string;
+  year: number;
+  /** 1–12 */
+  month: number;
+  batchNumber: number;
+  /** YYYY-MM-DD */
+  startDate: string;
+  /** YYYY-MM-DD */
+  endDate: string;
+  notes: string | null;
+  createdBy: string | null;
+  logCount: number;
+  /** Prep stock pools with at least one log filed under this batch. */
+  preparedIngredientIds: string[];
+}
+
+export type PrepBatchRef = Pick<
+  PrepBatch,
+  "id" | "year" | "month" | "batchNumber" | "startDate" | "endDate"
+>;
+
+export interface PrepBatchForm {
+  startDate: string;
+  endDate: string;
+  notes: string;
+}
+
 export interface PrepLog {
   id: string;
   preparedIngredientId: string;
   prepItemId: string | null;
+  prepBatchId: string | null;
+  prepBatch: PrepBatchRef | null;
   prepItemName: string;
   prepCategoryId: string | null;
   prepCategoryName: string | null;
@@ -41,6 +76,8 @@ export interface PrepLog {
 export interface NewPrepLogForm {
   prepCategoryId: string;
   prepItemId: string;
+  /** The batch this log is filed under — required. */
+  prepBatchId: string;
   /** Auto-filled from the PIN-unlocked staff member; sent as
    * `assignedStaff`. */
   preppedBy: string;
@@ -50,6 +87,7 @@ export interface NewPrepLogForm {
 export const EMPTY_PREP_LOG_FORM: NewPrepLogForm = {
   prepCategoryId: "",
   prepItemId: "",
+  prepBatchId: "",
   preppedBy: "",
   preparedAt: "",
 };

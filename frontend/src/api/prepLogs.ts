@@ -49,6 +49,7 @@ export async function createPrepLog(form: NewPrepLogForm): Promise<PrepLog> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       prepItemId: form.prepItemId,
+      prepBatchId: form.prepBatchId,
       assignedStaff: form.preppedBy,
       preparedAt: form.preparedAt || null,
     }),

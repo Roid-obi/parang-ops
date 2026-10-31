@@ -6,6 +6,7 @@ import { UsageHistoryEntry } from "../../types/rawIngredientStock";
 import { fetchPreparedUsageHistory } from "../../api/preparedIngredients";
 import { fetchPrepLogsForStock } from "../../api/prepLogs";
 import UsageHistoryPanel from "../UsageHistoryPanel";
+import { MONTH_NAMES, formatBatchRange } from "./prepBatchUtils";
 
 function formatDateTime(iso?: string | null) {
   if (!iso) return "—";
@@ -128,6 +129,7 @@ export default function PrepLogDetailsModal({
                   <thead>
                     <tr className="bg-gray-50 text-left text-xs uppercase tracking-wide text-parang-subtle">
                       <th className="px-4 py-2 font-semibold">Date</th>
+                      <th className="px-4 py-2 font-semibold">Batch</th>
                       <th className="px-4 py-2 font-semibold">Produced</th>
                       <th className="px-4 py-2 font-semibold">Prepped by</th>
                     </tr>
@@ -137,6 +139,19 @@ export default function PrepLogDetailsModal({
                       <tr key={b.id} className="border-t border-parang-divider">
                         <td className="px-4 py-2.5 text-parang-text whitespace-nowrap">
                           {formatDateTime(b.createdAt)}
+                        </td>
+                        <td className="px-4 py-2.5 text-parang-text whitespace-nowrap">
+                          {b.prepBatch ? (
+                            <>
+                              Batch {b.prepBatch.batchNumber}
+                              <span className="block text-xs text-parang-subtle">
+                                {MONTH_NAMES[b.prepBatch.month - 1].slice(0, 3)} {b.prepBatch.year} ·{" "}
+                                {formatBatchRange(b.prepBatch)}
+                              </span>
+                            </>
+                          ) : (
+                            "—"
+                          )}
                         </td>
                         <td className="px-4 py-2.5 font-mono font-semibold text-parang-text whitespace-nowrap">
                           {b.totalOutputQuantity} {b.outputUnit}
