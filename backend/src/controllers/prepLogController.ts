@@ -154,6 +154,9 @@ const logInclude = {
     },
   },
   preparedIngredient: { select: { id: true, name: true, satuan: true, stok: true } },
+  prepBatch: {
+    select: { id: true, year: true, month: true, batchNumber: true, startDate: true, endDate: true },
+  },
   prepItem: {
     select: {
       id: true,
@@ -171,6 +174,17 @@ function serializeLog(log: any) {
     prepItemName: log.prepItem?.name ?? log.outputName,
     prepCategoryId: log.prepItem?.prepCategory?.id ?? null,
     prepCategoryName: log.prepItem?.prepCategory?.name ?? null,
+    prepBatchId: log.prepBatchId ?? null,
+    prepBatch: log.prepBatch
+      ? {
+          id: log.prepBatch.id,
+          year: log.prepBatch.year,
+          month: log.prepBatch.month,
+          batchNumber: log.prepBatch.batchNumber,
+          startDate: log.prepBatch.startDate.toISOString().slice(0, 10),
+          endDate: log.prepBatch.endDate.toISOString().slice(0, 10),
+        }
+      : null,
     outputName: log.outputName,
     outputUnit: log.outputUnit,
     totalOutputQuantity: log.totalOutputQuantity,
@@ -238,7 +252,7 @@ export async function getPrepLogs(req: Request, res: Response) {
     const search = (req.query.search as string) ?? "";
     const page = parseInt((req.query.page as string) ?? "1", 10);
     const limit = parseInt((req.query.limit as string) ?? "20", 10);
-    const { prepItemId, prepCategoryId, preparedIngredientId, loggedFrom, loggedTo } =
+    const { prepItemId, prepCategoryId, preparedIngredientId, prepBatchId, loggedFrom, loggedTo } =
       req.query as Record<string, string | undefined>;
 
     const and: Prisma.PreparationLogWhereInput[] = [];
@@ -253,6 +267,7 @@ export async function getPrepLogs(req: Request, res: Response) {
     if (prepItemId) and.push({ prepItemId });
     if (prepCategoryId) and.push({ prepItem: { prepCategoryId } });
     if (preparedIngredientId) and.push({ preparedIngredientId });
+    if (prepBatchId) and.push({ prepBatchId });
     if (loggedFrom || loggedTo) {
       and.push({
         createdAt: {
@@ -301,14 +316,23 @@ export async function getPrepLogById(req: Request, res: Response) {
 
 /**
  * POST /api/prep-logs
- * Body: { prepItemId, assignedStaff, preparedAt? }
+ * Body: { prepItemId, prepBatchId, assignedStaff, preparedAt? }
+ * `preparedAt` is free — it need not fall inside the chosen batch's
+ * date range (see PrepBatch).
  */
 export async function createPrepLog(req: Request, res: Response) {
   try {
-    const { prepItemId, assignedStaff, preparedAt } = req.body;
+    const { prepItemId, prepBatchId, assignedStaff, preparedAt } = req.body;
 
     if (!prepItemId) return res.status(400).json({ message: "prepItemId is required" });
+    if (!prepBatchId) return res.status(400).json({ message: "Select a batch for this prep log." });
     if (!assignedStaff) return res.status(400).json({ message: "assignedStaff is required" });
+
+    const prepBatch = await prisma.prepBatch.findUnique({
+      where: { id: prepBatchId },
+      select: { id: true },
+    });
+    if (!prepBatch) return res.status(404).json({ message: "Selected batch no longer exists." });
 
     const prepItem = await prisma.prepItem.findUnique({
       where: { id: prepItemId },
@@ -381,6 +405,7 @@ export async function createPrepLog(req: Request, res: Response) {
       const created = await tx.preparationLog.create({
         data: {
           prepItemId: prepItem.id,
+          prepBatchId: prepBatch.id,
           preparedIngredientId: prepStock.id,
           outputName: prepItem.name,
           stockCategory: primarySourceIngredient?.stockCategory ?? null,

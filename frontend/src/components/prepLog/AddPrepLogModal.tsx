@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { X, User } from "lucide-react";
-import { EMPTY_PREP_LOG_FORM, NewPrepLogForm } from "../../types/prepLog";
+import { X, User, Plus } from "lucide-react";
+import { EMPTY_PREP_LOG_FORM, NewPrepLogForm, PrepBatch } from "../../types/prepLog";
+import { fetchPrepBatches } from "../../api/prepBatches";
+import PrepBatchFormModal from "./PrepBatchFormModal";
+import { formatBatchRange } from "./prepBatchUtils";
 import { PrepCategory } from "../../types/category";
 import { PrepItem } from "../../types/prepItem";
 import { fetchActivePrepCategories, fetchAllPrepItems } from "../../api/prep";
@@ -12,6 +15,11 @@ import useLockBodyScroll from "../useLockBodyScroll";
 interface AddPrepLogModalProps {
   onClose: () => void;
   onSaved: () => void;
+  /** The page's selected year/month (month 1–12) and batch, used as the
+   * starting point of the Batch field. Falls back to the current month. */
+  defaultYear?: number;
+  defaultMonth?: number;
+  defaultBatchId?: string;
 }
 
 /**
@@ -24,17 +32,64 @@ interface AddPrepLogModalProps {
  * The server re-derives inputs and output from `prepItemId` rather than
  * trusting anything posted.
  */
-export default function AddPrepLogModal({ onClose, onSaved }: AddPrepLogModalProps) {
+export default function AddPrepLogModal({
+  onClose,
+  onSaved,
+  defaultYear,
+  defaultMonth,
+  defaultBatchId,
+}: AddPrepLogModalProps) {
   useLockBodyScroll();
   const { staff } = useAuth();
   const [categories, setCategories] = useState<PrepCategory[]>([]);
   const [prepItems, setPrepItems] = useState<PrepItem[]>([]);
   const [form, setForm] = useState<NewPrepLogForm>(() => ({
     ...EMPTY_PREP_LOG_FORM,
+    prepBatchId: defaultBatchId ?? "",
     preppedBy: staff?.nickname ?? "",
   }));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Batch field: which month's batches to choose from ("YYYY-MM").
+  const [batchPeriod, setBatchPeriod] = useState(() => {
+    const now = new Date();
+    const y = defaultYear ?? now.getFullYear();
+    const m = defaultMonth ?? now.getMonth() + 1;
+    return `${y}-${String(m).padStart(2, "0")}`;
+  });
+  const [periodYear, periodMonth] = batchPeriod.split("-").map(Number);
+  const [batches, setBatches] = useState<PrepBatch[]>([]);
+  const [batchesLoading, setBatchesLoading] = useState(true);
+  const [creatingBatch, setCreatingBatch] = useState(false);
+
+  useEffect(() => {
+    if (!periodYear || !periodMonth) return;
+    let cancelled = false;
+    setBatchesLoading(true);
+    fetchPrepBatches(periodYear, periodMonth)
+      .then((list) => {
+        if (cancelled) return;
+        setBatches(list);
+        // Keep the chosen batch if it's in this month, else preselect
+        // the month's latest batch — the one most likely being worked on.
+        setForm((p) =>
+          list.some((b) => b.id === p.prepBatchId)
+            ? p
+            : { ...p, prepBatchId: list.length ? list[list.length - 1].id : "" }
+        );
+      })
+      .catch((err) => {
+        console.error("Failed to load prep batches:", err);
+        if (!cancelled) setBatches([]);
+      })
+      .finally(() => {
+        if (!cancelled) setBatchesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [periodYear, periodMonth]);
 
   useEffect(() => {
     fetchActivePrepCategories()
@@ -62,6 +117,10 @@ export default function AddPrepLogModal({ onClose, onSaved }: AddPrepLogModalPro
     }
     if (!form.prepItemId) {
       setError("Select a source prep item.");
+      return;
+    }
+    if (!form.prepBatchId) {
+      setError("Select a batch — or add one with \"+ Batch\".");
       return;
     }
     if (!form.preppedBy.trim()) {
@@ -186,6 +245,52 @@ export default function AddPrepLogModal({ onClose, onSaved }: AddPrepLogModalPro
             )}
           </div>
 
+          {/* Batch — which monthly batch this log is filed under. */}
+          <div>
+            <span className="block text-sm font-medium text-parang-text mb-1.5">
+              Batch <span className="text-status-low">*</span>
+            </span>
+            <div className="grid grid-cols-[10rem_1fr] gap-3">
+              <input
+                type="month"
+                value={batchPeriod}
+                onChange={(e) => e.target.value && setBatchPeriod(e.target.value)}
+                className="input"
+                aria-label="Batch month"
+              />
+              <div className="flex gap-2">
+                <select
+                  value={form.prepBatchId}
+                  onChange={(e) => setForm((p) => ({ ...p, prepBatchId: e.target.value }))}
+                  disabled={batchesLoading || batches.length === 0}
+                  className="input flex-1 min-w-0"
+                  aria-label="Batch"
+                >
+                  {batchesLoading ? (
+                    <option value="">Loading...</option>
+                  ) : batches.length === 0 ? (
+                    <option value="">No batches this month</option>
+                  ) : (
+                    batches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        Batch {b.batchNumber} ({formatBatchRange(b)})
+                      </option>
+                    ))
+                  )}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setCreatingBatch(true)}
+                  disabled={batchesLoading}
+                  className="flex items-center gap-1 px-3 rounded-md border border-dashed border-accent-primary text-accent-primary text-sm font-medium hover:bg-parang-highlight disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  Batch
+                </button>
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-4">
             <Field label="Prepped by" hint="From your logged-in PIN — see Staff.">
               <div className="relative">
@@ -199,7 +304,7 @@ export default function AddPrepLogModal({ onClose, onSaved }: AddPrepLogModalPro
               </div>
             </Field>
 
-            <Field label="Prep Date">
+            <Field label="Prep Date" hint="Free — needn't fall inside the batch's dates. Empty = today.">
               <input
                 type="date"
                 value={form.preparedAt}
@@ -231,6 +336,20 @@ export default function AddPrepLogModal({ onClose, onSaved }: AddPrepLogModalPro
           </div>
         </form>
       </div>
+
+      {creatingBatch && (
+        <PrepBatchFormModal
+          year={periodYear}
+          month={periodMonth}
+          batches={batches}
+          onClose={() => setCreatingBatch(false)}
+          onSaved={(saved) => {
+            if (!saved) return;
+            setBatches((prev) => [...prev, saved].sort((a, b) => a.batchNumber - b.batchNumber));
+            setForm((p) => ({ ...p, prepBatchId: saved.id }));
+          }}
+        />
+      )}
     </div>
   );
 }

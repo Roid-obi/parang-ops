@@ -537,6 +537,12 @@ model PreparationLog {
   /// logged after that's wired up will have it set.
   prepItem             PrepItem?          @relation(fields: [prepItemId], references: [id])
   prepItemId           String?            @map("prep_item_id")
+  /// Which manually-defined monthly batch (see PrepBatch) this log was
+  /// filed under. Picked explicitly on the New Prep Log modal — never
+  /// derived from the log's date, since batch date ranges are free and
+  /// may overlap. Nullable only for safety; existing logs are backfilled.
+  prepBatch            PrepBatch?         @relation(fields: [prepBatchId], references: [id], onDelete: Restrict)
+  prepBatchId          String?            @map("prep_batch_id")
   outputName           String             @map("output_name") // snapshot of PreparedIngredient.name at log time
   /// Snapshot of the primary (first) input PackedStock's source
   /// RawIngredient's own stockCategory/subKategori at log time — no
@@ -554,6 +560,33 @@ model PreparationLog {
   ingredients PreparationLogIngredient[]
 
   @@map("preparation_logs")
+}
+
+// A manually-defined production batch within one calendar month —
+// replaces the old hard-coded "Batch 1–4 = Week 1–4" buttons on the
+// Preparation Log page. Numbering restarts at 1 every month and staff
+// add as many as that month needs ("+ Batch"). startDate/endDate are
+// typed by hand and are free-form: they may overlap another batch's
+// range, and a log filed under a batch need not fall inside it — the
+// range is a label for people, not a rule the system enforces.
+// A batch with logs filed under it can't be deleted (onDelete:
+// Restrict on PreparationLog.prepBatch).
+model PrepBatch {
+  id          String   @id @default(uuid())
+  year        Int
+  month       Int // 1–12
+  batchNumber Int      @map("batch_number")
+  startDate   DateTime @map("start_date") @db.Date
+  endDate     DateTime @map("end_date") @db.Date
+  notes       String?
+  createdBy   String?  @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  logs PreparationLog[]
+
+  @@unique([year, month, batchNumber])
+  @@map("prep_batches")
 }
 
 // Join row between a PreparationLog and a PackedStock (Repacked Stock)
