@@ -23,6 +23,7 @@ import {
   Coffee,
   FileBarChart2,
   History,
+  ListPlus,
 } from "lucide-react";
 import { DatabaseTab } from "../types/navigation";
 import { useAuth } from "../context/AuthContext";
@@ -59,6 +60,7 @@ interface Leaf {
 const NAVIGATION_LEAVES: Leaf[] = [
   { key: "dashboard", icon: <LayoutGrid className="w-4 h-4" />, label: "Dashboard" },
   { key: "sales-log", icon: <FileText className="w-4 h-4" />, label: "Sales Log" },
+  { key: "ekstra-tracking", icon: <ListPlus className="w-4 h-4" />, label: "Ekstra Tracking" },
   { key: "ingredient-report", icon: <FileBarChart2 className="w-4 h-4" />, label: "Ingredient Report" },
 ];
 

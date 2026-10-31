@@ -63,6 +63,8 @@ export interface Menu {
    * drives the Sales Log donuts unchanged. Null until tagged via the
    * New/Edit Product modal's own "Product Category" dropdown. */
   productCategoryId?: string | null;
+  /** Name of that Product Category, served alongside the id. */
+  productCategoryName?: string | null;
   sellingPrice: number;
   /** Manual safety-net buffer on top of ingredientCost (e.g.
    * "+5% for spillage/failed shots") — null wasteBufferMode means no

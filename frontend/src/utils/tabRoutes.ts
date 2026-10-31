@@ -7,6 +7,7 @@ import { DatabaseTab } from "../types/navigation";
 const TABS: readonly DatabaseTab[] = [
   "dashboard",
   "sales-log",
+  "ekstra-tracking",
   "ingredient-report",
   "category-list",
   "stock-list",

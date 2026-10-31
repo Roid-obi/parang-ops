@@ -13,6 +13,7 @@ import { pathForTab, tabFromPath } from "./utils/tabRoutes";
  * on a download. */
 const pageLoaders = {
   SalesLogPage: () => import("./pages/SalesLog"),
+  EkstraTrackingPage: () => import("./pages/EkstraTracking"),
   CategoryListPage: () => import("./pages/CategoryList"),
   RawIngredientsPage: () => import("./pages/RawIngredients"),
   RepackedItemsPage: () => import("./pages/RepackedItems"),
@@ -29,6 +30,7 @@ const pageLoaders = {
   IngredientMovementReportPage: () => import("./pages/IngredientMovementReport"),
 };
 const SalesLogPage = lazy(pageLoaders.SalesLogPage);
+const EkstraTrackingPage = lazy(pageLoaders.EkstraTrackingPage);
 const CategoryListPage = lazy(pageLoaders.CategoryListPage);
 const RawIngredientsPage = lazy(pageLoaders.RawIngredientsPage);
 const RepackedItemsPage = lazy(pageLoaders.RepackedItemsPage);
@@ -180,6 +182,8 @@ function renderPage(tab: DatabaseTab, onNavigateTab: (tab: DatabaseTab) => void)
       return <ActivityLogPage onNavigateTab={onNavigateTab} />;
     case "sales-log":
       return <SalesLogPage onNavigateTab={onNavigateTab} />;
+    case "ekstra-tracking":
+      return <EkstraTrackingPage onNavigateTab={onNavigateTab} />;
     case "usage-log":
       return <UsageLogPage onNavigateTab={onNavigateTab} />;
     case "waste-log":

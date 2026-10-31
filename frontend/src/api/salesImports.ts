@@ -79,6 +79,16 @@ function toDateStr(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** "01 Oktober 2026 - 31 Oktober 2026" → ISO start/end dates. Shared
+ * by every Majoo report parser (Penjualan Produk, Sub Ekstra). */
+export function parseIndonesianPeriod(value: string): { periodStart: string; periodEnd: string } {
+  const [startStr, endStr] = value.split("-").map((s) => s.trim());
+  return {
+    periodStart: toDateStr(parseIndonesianDate(startStr)),
+    periodEnd: toDateStr(parseIndonesianDate(endStr)),
+  };
+}
+
 /**
  * Parses a Majoo "Laporan Penjualan Produk" (Product Sales Report)
  * .xlsx export into the shape createSalesImport expects. Scans for
@@ -102,9 +112,7 @@ export function parseMajooSalesReport(fileName: string, sheetRows: unknown[][]):
     if (!row) continue;
 
     if (row[0] === "Periode" && typeof row[1] === "string") {
-      const [startStr, endStr] = (row[1] as string).split("-").map((s) => s.trim());
-      periodStart = toDateStr(parseIndonesianDate(startStr));
-      periodEnd = toDateStr(parseIndonesianDate(endStr));
+      ({ periodStart, periodEnd } = parseIndonesianPeriod(row[1]));
     }
 
     const totalPenjualanIdx = row.findIndex((cell) => cell === "Total Penjualan");

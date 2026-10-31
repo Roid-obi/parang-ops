@@ -11,7 +11,7 @@
  * always-expanded sections (no collapse/toggle — that's a deliberate
  * change from this app's earlier "Inventory/Database are pure
  * toggles" pattern, per the Category List reference sidebar):
- *   Navigation: dashboard, sales-log, ingredient-report
+ *   Navigation: dashboard, sales-log, ekstra-tracking, ingredient-report
  *   Master Data: category-list, stock-list, repacked-items, prep-items,
  *     products, suppliers
  *   Inventory: stock-purchase, repacked-stock, preparation-log
@@ -28,6 +28,7 @@
 export type DatabaseTab =
   | "dashboard"
   | "sales-log"
+  | "ekstra-tracking"
   | "ingredient-report"
   | "category-list"
   | "stock-list"

@@ -4,7 +4,7 @@
 // ==========================================
 
 datasource db {
-  provider = "postgresql"
+  provider  = "postgresql"
   // DATABASE_URL → Supabase transaction pooler (port 6543, pgbouncer=true)
   // so short-lived requests share a handful of server connections instead
   // of each pinning one of session mode's 15 slots. Migrations need a
@@ -465,8 +465,9 @@ model Menu {
   createdAt         DateTime         @default(now()) @map("created_at")
   updatedAt         DateTime         @updatedAt @map("updated_at")
 
-  ingredients  MenuIngredient[]
-  transactions Transaction[]
+  ingredients   MenuIngredient[]
+  transactions  Transaction[]
+  extraMappings ExtraOptionMapping[]
 
   @@map("menus")
 }
@@ -1033,22 +1034,22 @@ model PrepCategory {
 /// serializePrepItem). Storing them would just be a copy that goes
 /// stale the moment a repacked item's pack size is edited.
 model PrepItem {
-  id             String         @id @default(uuid())
-  name           String
-  prepCategory   PrepCategory   @relation(fields: [prepCategoryId], references: [id], onDelete: Restrict)
-  prepCategoryId String         @map("prep_category_id")
+  id                 String         @id @default(uuid())
+  name               String
+  prepCategory       PrepCategory   @relation(fields: [prepCategoryId], references: [id], onDelete: Restrict)
+  prepCategoryId     String         @map("prep_category_id")
   status             CategoryStatus @default(ACTIVE)
   expectedOutputQty  Float          @default(1) @map("expected_output_qty")
   expectedOutputUnit String         @default("unit") @map("expected_output_unit")
   createdAt          DateTime       @default(now()) @map("created_at")
   updatedAt          DateTime       @updatedAt @map("updated_at")
 
-  ingredients PrepItemIngredient[]
+  ingredients           PrepItemIngredient[]
   usedInPrepIngredients PrepItemIngredient[] @relation("SourcePrepItemIngredients")
-  prepLogs    PreparationLog[]
+  prepLogs              PreparationLog[]
   /// The stock pool every batch of this recipe accumulates into — see
   /// PreparedIngredient.prepItemId.
-  prepStock   PreparedIngredient?
+  prepStock             PreparedIngredient?
 
   @@unique([prepCategoryId, name])
   @@map("prep_items")
@@ -1224,6 +1225,80 @@ model SalesImportRow {
   grossProfitRp       Int         @map("gross_profit_rp")
 
   @@map("sales_import_rows")
+}
+
+// ==========================================
+// Ekstra (Additional) — Majoo's per-order options
+// ==========================================
+// Majoo records what the owner calls "Additional" as Ekstra (a group,
+// e.g. "Penyajian", "FLAVOUR", "Beans") and Sub Ekstra (the option
+// picked within it, e.g. "Ice", "RUM", "Seasonal") — including free
+// Rp 0 options. They never show up in Laporan Penjualan Produk; they
+// arrive in their own "Laporan Penjualan Sub Ekstra (Rangkuman)"
+// export, imported period by period exactly like SalesImport.
+//
+// The report has no SKU and no per-product breakdown, so a row is
+// identified by its (Ekstra, Sub Ekstra) name pair. Its ingredient
+// usage and HPP come from a Product (normally one in the "Additional"
+// category) linked through ExtraOptionMapping — reusing the Products
+// recipe editor and its live costing rather than a second recipe model.
+
+model ExtraSalesImport {
+  id             String   @id @default(uuid())
+  periodStart    DateTime @map("period_start")
+  periodEnd      DateTime @map("period_end")
+  /// Majoo's own header figures ("Total Penjualan", "Total Sub
+  /// Ekstra", "Total Refund Sub Ekstra"), kept as a cross-check.
+  totalPenjualan Int      @map("total_penjualan")
+  totalSubExtra  Int      @map("total_sub_extra")
+  totalRefund    Int      @map("total_refund")
+  fileName       String?  @map("file_name")
+  importedBy     String?  @map("imported_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  rows ExtraSalesImportRow[]
+
+  @@map("extra_sales_imports")
+}
+
+/// One Sub Ekstra row of an ExtraSalesImport — column names follow the
+/// report's own (Sub Ekstra, Ekstra, Jumlah, Penjualan, ...).
+model ExtraSalesImportRow {
+  id              String           @id @default(uuid())
+  import          ExtraSalesImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  importId        String           @map("import_id")
+  subExtraName    String           @map("sub_extra_name")
+  extraName       String           @map("extra_name")
+  quantity        Int
+  quantityPercent Float            @map("quantity_percent")
+  salesRp         Int              @map("sales_rp")
+  salesPercent    Float            @map("sales_percent")
+  grossProfitRp   Int              @map("gross_profit_rp")
+  refundQty       Int              @map("refund_qty")
+  refundRp        Int              @map("refund_rp")
+  hpp             Int
+  hppRefund       Int              @map("hpp_refund")
+
+  @@map("extra_sales_import_rows")
+}
+
+/// Links a (Ekstra, Sub Ekstra) pair to the Product whose recipe says
+/// what one serving of that option consumes — e.g. Beans › Seasonal →
+/// "Beans Seasonal" (18 g Kirana Blend). Resolved on every read, like
+/// Menu.majooSku, so mapping once fixes every imported period. Keys are
+/// stored trimmed + lowercased because Majoo's own casing drifts
+/// between groups ("HOT" under ICE/HOT, "Hot" under Penyajian).
+model ExtraOptionMapping {
+  id          String   @id @default(uuid())
+  extraKey    String   @map("extra_key")
+  subExtraKey String   @map("sub_extra_key")
+  menu        Menu     @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  menuId      String   @map("menu_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([extraKey, subExtraKey])
+  @@map("extra_option_mappings")
 }
 
 // ==========================================
