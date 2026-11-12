@@ -46,13 +46,10 @@ export default function MenuDetailModal({
         </div>
 
         <div className="px-6 py-5">
-          {/* Name + SKU + price */}
+          {/* Name + price */}
           <div className="flex items-center justify-between mb-6">
             <div>
               <h3 className="text-xl font-bold text-parang-text">{menu.menuName}</h3>
-              <p className="text-sm text-parang-subtle font-mono">
-                {menu.majooSku || "No SKU"}
-              </p>
               <p className="text-xs text-parang-subtle">
                 {MENU_SEGMENT_LABELS[menu.segment]}
               </p>

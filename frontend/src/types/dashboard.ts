@@ -71,9 +71,9 @@ export interface RecentSalesImportRow {
    * it is one of the imports the KPIs above are built from. */
   inSelectedMonth: boolean;
   revenue: number;
-  matchedSkus: number;
-  unmatchedSkus: number;
-  /** Derived, not stored: SYNCED once every SKU in the import resolves
+  matchedProducts: number;
+  unmatchedProducts: number;
+  /** Derived, not stored: SYNCED once every product name in the import resolves
    * to a product, PARTIAL while any still needs mapping. */
   status: "SYNCED" | "PARTIAL";
 }

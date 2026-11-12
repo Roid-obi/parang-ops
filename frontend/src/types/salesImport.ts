@@ -1,22 +1,23 @@
 export interface SalesImportRow {
   id: string;
-  /** Product Master's name when the SKU matched, otherwise whatever
+  /** Product Master's name when the name matched, otherwise whatever
    * Majoo sent. Never stored resolved — see resolveProductsForRows. */
   productName: string;
-  /** The name exactly as it arrived in the file, kept so an unmatched
-   * row is still recognisable while being mapped. */
+  /** The name exactly as it arrived in the file — this is the linking
+   * key: rows match a product by name (case/spacing ignored). */
   importedProductName: string;
-  /** The linking key. Matching is by SKU only — never by name. */
+  /** Majoo's SKU, kept only as an import snapshot — not used for
+   * matching anymore. */
   sku: string;
-  /** Product Master id once the SKU resolves, else null. */
+  /** Product Master id once the name resolves, else null. */
   productId: string | null;
   /** Category read live off the linked product; null when unmatched.
    * Sales Log never links to a Product Category directly — it only
    * ever reads one through the product. */
   productCategory: string | null;
-  /** False = this SKU isn't in Product Master. The row shows an
-   * Unmatched SKU badge and can be mapped by hand. */
-  skuMatched: boolean;
+  /** False = no product in Product Master has this name. The row
+   * shows an Unmatched badge and can be linked by hand. */
+  productMatched: boolean;
   outlet: string | null;
   department: string | null;
   category: string | null;
@@ -27,7 +28,7 @@ export interface SalesImportRow {
   salesPercent: number; // 0-1
   hpp: number;
   /** Whether hpp was resolved from a matching Product — mirrors
-   * skuMatched, since the SKU match is the only way a row gets one. */
+   * productMatched, since the name match is the only way a row gets one. */
   hppMatched: boolean;
   refundQty: number;
   refundRp: number;
@@ -68,7 +69,7 @@ export interface ParsedSalesImport {
     | "id"
     | "productId"
     | "productCategory"
-    | "skuMatched"
+    | "productMatched"
     | "importedProductName"
     | "hppMatched"
   >[];

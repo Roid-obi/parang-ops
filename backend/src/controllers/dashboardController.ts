@@ -3,7 +3,8 @@ import prisma from "../prismaClient";
 import { percentDelta } from "../utils/analyticsPeriod";
 import { comparableLowStockThreshold, deriveStockTier } from "../utils/stockStatus";
 import { unitCostOf } from "../utils/recipeCost";
-import { buildSkuIndex, resolveProductsForRows, SkuIndex } from "./salesImportController";
+import { buildProductIndex, resolveProductsForRows, ProductIndex } from "./salesImportController";
+import { productNameKey } from "../utils/productName";
 
 /* ------------------------------------------------------------------ */
 /* Filters                                                             */
@@ -83,21 +84,21 @@ function grossProfitOf(row: ResolvedRow): number {
 
 /**
  * Every sales row in the window, with each row already resolved against
- * Product Master by SKU using Sales Log's own resolver — so HPP, product
+ * Product Master by product name using Sales Log's own resolver — so HPP, product
  * name, and category here are identical to what the Sales Log page
  * shows, rather than a parallel re-derivation.
  */
 async function loadSalesRows(
   from: Date,
   to: Date,
-  skuIndex: SkuIndex
+  productIndex: ProductIndex
 ): Promise<ResolvedRow[]> {
   const imports = await prisma.salesImport.findMany({
     where: overlappingImportsWhere(from, to),
     select: { rows: true },
   });
   const rows = imports.flatMap((i) => i.rows);
-  return (await resolveProductsForRows(rows, skuIndex)) as ResolvedRow[];
+  return (await resolveProductsForRows(rows, productIndex)) as ResolvedRow[];
 }
 
 interface SalesTotals {
@@ -130,7 +131,7 @@ function round1(value: number): number {
  *
  * One aggregating endpoint for the whole page, scoped to one calendar
  * month — every figure is computed from the modules that own it (Sales
- * Log's own SKU resolver and Gross Profit formula, Stock List's stock
+ * Log's own product-name resolver and Gross Profit formula, Stock List's stock
  * tiering, Products' live recipe costing, Category List / Suppliers'
  * own counts), never re-derived here, so the Dashboard can't drift out
  * of sync with the pages it summarises.
@@ -166,7 +167,7 @@ export async function getDashboard(req: Request, res: Response) {
     // Product Master is re-costed live on every resolve, so it is read
     // ONCE here and shared by every row set below (current window,
     // comparison window, and each recent import).
-    const skuIndex = await buildSkuIndex();
+    const productIndex = await buildProductIndex();
 
     const [
       salesRows,
@@ -179,8 +180,8 @@ export async function getDashboard(req: Request, res: Response) {
       packedTotal,
       preparedTotal,
     ] = await Promise.all([
-      loadSalesRows(from, to, skuIndex),
-      loadSalesRows(previousFrom, previousTo, skuIndex),
+      loadSalesRows(from, to, productIndex),
+      loadSalesRows(previousFrom, previousTo, productIndex),
       // One read of Stock List serves Stock Alerts, Inventory Summary and
       // the Low Stock Watchlist — the spec's "avoid duplicated queries".
       prisma.rawIngredient.findMany({
@@ -276,7 +277,7 @@ export async function getDashboard(req: Request, res: Response) {
 
     // "Average Gross Margin of all sold products": per PRODUCT, not per
     // row — a product sold across several imported periods counts once,
-    // at its combined margin — and unmatched SKUs are excluded, since an
+    // at its combined margin — and unmatched products are excluded, since an
     // unmatched row has no product and resolves to HPP 0, which would
     // otherwise inflate the average to a fake 100%.
     const perProduct = new Map<string, { revenue: number; grossProfit: number }>();
@@ -455,16 +456,16 @@ export async function getDashboard(req: Request, res: Response) {
 
     /* --- Section 8 — Recent Sales Import --------------------------- */
 
-    // Matched/unmatched are counted over DISTINCT SKUs, not rows: the
-    // same unmatched SKU repeated across many rows is one thing to go and
-    // map, not many.
+    // Matched/unmatched are counted over DISTINCT product names, not
+    // rows: the same unmatched name repeated across many rows is one
+    // thing to go and fix, not many.
     const recentSalesImports = await Promise.all(
       recentImports.map(async (imp) => {
-        const resolved = (await resolveProductsForRows(imp.rows, skuIndex)) as ResolvedRow[];
+        const resolved = (await resolveProductsForRows(imp.rows, productIndex)) as ResolvedRow[];
         const matched = new Set<string>();
         const unmatched = new Set<string>();
         for (const row of resolved) {
-          (row.skuMatched ? matched : unmatched).add(row.sku);
+          (row.productMatched ? matched : unmatched).add(productNameKey(row.importedProductName));
         }
         return {
           id: imp.id,
@@ -477,12 +478,12 @@ export async function getDashboard(req: Request, res: Response) {
            * from, since the list itself spans every month. */
           inSelectedMonth: imp.periodStart <= to && imp.periodEnd >= from,
           revenue: resolved.reduce((sum, row) => sum + row.salesRp, 0),
-          matchedSkus: matched.size,
-          unmatchedSkus: unmatched.size,
+          matchedProducts: matched.size,
+          unmatchedProducts: unmatched.size,
           // There is no stored status column — an import is "Synced" once
-          // every SKU in it resolves to a product, and "Partial" while any
+          // every product name in it resolves to a product, and "Partial" while any
           // still needs mapping. Derived, so it corrects itself the moment
-          // a SKU is mapped.
+          // a name is linked.
           status: (unmatched.size === 0 ? "SYNCED" : "PARTIAL") as "SYNCED" | "PARTIAL",
         };
       })

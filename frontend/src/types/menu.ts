@@ -110,7 +110,6 @@ export interface NewMenuIngredientInput {
 
 export interface NewMenuForm {
   menuName: string;
-  majooSku: string;
   segment: MenuSegment;
   /** "" = not tagged with a Product Category yet — optional, see
    * Menu.productCategoryId's own comment. */

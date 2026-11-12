@@ -38,7 +38,6 @@ function emptyRow(): NewMenuIngredientInput {
 
 const EMPTY_FORM = (): NewMenuForm => ({
   menuName: "",
-  majooSku: "",
   segment: "ESPRESSO_BASED",
   productCategoryId: "",
   sellingPrice: "",
@@ -50,7 +49,6 @@ const EMPTY_FORM = (): NewMenuForm => ({
 function menuToForm(menu: Menu): NewMenuForm {
   return {
     menuName: menu.menuName,
-    majooSku: menu.majooSku ?? "",
     segment: menu.segment,
     productCategoryId: menu.productCategoryId ?? "",
     sellingPrice: String(menu.sellingPrice),
@@ -353,24 +351,21 @@ export default function NewProductModal({
         <form onSubmit={handleSubmit} className="px-6 py-5 space-y-6">
           {/* Top fields */}
           <div className="grid grid-cols-3 gap-4">
-            <Field label="Product Name" required>
-              <input
-                type="text"
-                value={form.menuName}
-                onChange={(e) => updateField("menuName", e.target.value)}
-                placeholder="e.g., Iced Americano"
-                className="input"
-              />
-            </Field>
-            <Field label="SKU">
-              <input
-                type="text"
-                value={form.majooSku}
-                onChange={(e) => updateField("majooSku", e.target.value)}
-                placeholder="e.g., PRG-ESP-01"
-                className="input"
-              />
-            </Field>
+            <div className="col-span-2">
+              <Field
+                label="Product Name"
+                required
+                hint="Use exactly the same name as in Majoo — sales are matched to this product by name."
+              >
+                <input
+                  type="text"
+                  value={form.menuName}
+                  onChange={(e) => updateField("menuName", e.target.value)}
+                  placeholder="e.g., Iced Americano"
+                  className="input"
+                />
+              </Field>
+            </div>
             <Field label="Selling Price" required>
               <CurrencyInput
                 value={form.sellingPrice}

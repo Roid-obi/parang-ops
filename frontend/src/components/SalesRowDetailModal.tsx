@@ -15,8 +15,8 @@ interface SalesRowDetailModalProps {
   /** The period the row was imported under, shown as context. */
   periodLabel: string;
   onClose: () => void;
-  /** Opens the SKU-mapping flow for an unmatched row. */
-  onMapSku: (row: SalesImportRow) => void;
+  /** Opens the product-linking flow for an unmatched row. */
+  onMapProduct: (row: SalesImportRow) => void;
 }
 
 /**
@@ -26,8 +26,8 @@ interface SalesRowDetailModalProps {
  * department, the imported name behind a matched row).
  *
  * Read-only by design: an imported row is a snapshot of what Majoo
- * reported and is never edited here. The one action offered is mapping
- * an unmatched SKU, because that is what makes the row's HPP and Gross
+ * reported and is never edited here. The one action offered is linking
+ * an unmatched product name, because that is what makes the row's HPP and Gross
  * Profit real — and it's the same handler the table's badge already
  * uses, not a second path.
  */
@@ -35,7 +35,7 @@ export default function SalesRowDetailModal({
   row,
   periodLabel,
   onClose,
-  onMapSku,
+  onMapProduct,
 }: SalesRowDetailModalProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 animate-fade-in">
@@ -44,7 +44,6 @@ export default function SalesRowDetailModal({
         <div className="sticky top-0 flex items-start justify-between gap-4 border-b border-parang-divider bg-white px-6 py-4">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-parang-text">{row.productName}</h2>
-            <p className="mt-0.5 font-mono text-sm text-parang-subtle">{row.sku}</p>
           </div>
           <button
             type="button"
@@ -59,28 +58,28 @@ export default function SalesRowDetailModal({
         <div className="px-6 py-5">
           <div className="mb-6 flex flex-wrap items-center gap-2">
             <CapsuleBadge
-              text={row.skuMatched ? "Matched SKU" : "Unmatched SKU"}
-              tone={row.skuMatched ? "success" : "warning"}
-              icon={row.skuMatched ? undefined : <AlertTriangle className="h-3 w-3" />}
+              text={row.productMatched ? "Matched Product" : "Unmatched Product"}
+              tone={row.productMatched ? "success" : "warning"}
+              icon={row.productMatched ? undefined : <AlertTriangle className="h-3 w-3" />}
             />
             <span className="text-xs text-parang-subtle">{periodLabel}</span>
           </div>
 
           {/* An unmatched row's HPP and Gross Profit are not real numbers
               yet, so this says so instead of letting them read as fact. */}
-          {!row.skuMatched && (
+          {!row.productMatched && (
             <div className="mb-6 rounded-lg bg-status-lowBg/50 px-4 py-3">
               <p className="text-sm text-parang-text">
-                This SKU isn't in Product Master, so its HPP resolves to 0 and Gross Profit is
-                just its sales. Map it to a product and every row with this SKU — past and future
-                — resolves at once.
+                No product in Product Master is named "{row.importedProductName}", so its HPP
+                resolves to 0 and Gross Profit is just its sales. Link it to a product and every
+                row with this name — past and future — resolves at once.
               </p>
               <button
                 type="button"
-                onClick={() => onMapSku(row)}
+                onClick={() => onMapProduct(row)}
                 className="mt-3 rounded-md bg-accent-primary px-4 py-2 text-sm font-medium text-white hover:bg-accent-primaryDeep"
               >
-                Map this SKU
+                Link to product
               </button>
             </div>
           )}

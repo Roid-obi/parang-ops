@@ -180,21 +180,21 @@ export async function parseSalesReportFile(file: File): Promise<ParsedSalesImpor
   return parseMajooSalesReport(file.name, rows);
 }
 
-/** Links an unmatched Majoo SKU to an existing product by writing the
- * SKU onto that product — every row carrying it resolves at once, in
- * every period. */
-export async function mapSkuToProduct(
-  sku: string,
+/** Links an unmatched Majoo product name to an existing product by
+ * renaming that product to Majoo's name — every row carrying it
+ * resolves at once, in every period. */
+export async function mapNameToProduct(
+  productName: string,
   menuId: string
 ): Promise<{ message: string }> {
-  const res = await fetch(`${API_URL}/api/sales-imports/map-sku`, {
+  const res = await fetch(`${API_URL}/api/sales-imports/map-name`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sku, menuId }),
+    body: JSON.stringify({ productName, menuId }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? "Failed to map SKU");
+    throw new Error(body.message ?? "Failed to link product");
   }
   return res.json();
 }

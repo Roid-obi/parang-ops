@@ -41,7 +41,7 @@ function formatRupiah(value: number) {
 
 const PRODUCT_EXPORT_COLUMNS: ExportColumn[] = [
   { header: "Product Name", key: "menuName" },
-  { header: "Category", key: "majooSku" },
+  { header: "Category", key: "productCategoryName" },
   { header: "Segment", key: "segment" },
   { header: "Selling Price (IDR)", key: "sellingPrice" },
   { header: "Total COGS (IDR)", key: "totalCogs" },
@@ -52,7 +52,7 @@ const PRODUCT_EXPORT_COLUMNS: ExportColumn[] = [
 function toProductExportRow(m: Menu) {
   return {
     menuName: m.menuName,
-    majooSku: m.majooSku || "—",
+    productCategoryName: m.productCategoryName || "—",
     segment: MENU_SEGMENT_LABELS[m.segment],
     sellingPrice: m.sellingPrice,
     totalCogs: m.totalCogs,

@@ -1,6 +1,13 @@
 import { Request, Response } from "express";
 import prisma from "../prismaClient";
-import { attachMenuPrepCosts, menuInclude, serializeMenu } from "./menuController";
+import {
+  attachMenuPrepCosts,
+  findProductNameClash,
+  menuInclude,
+  serializeMenu,
+} from "./menuController";
+import { productNameKey } from "../utils/productName";
+import { logActivity, diffFields } from "../utils/activityLog";
 
 interface ImportRowInput {
   productName: string;
@@ -36,66 +43,65 @@ function serializeImport(imp: any) {
 }
 
 /**
- * Resolves every imported row against Product Master **by SKU, and
- * only by SKU**.
+ * Resolves every imported row against Product Master **by product
+ * name**.
  *
- * SKU is the single source of truth for this link: Majoo's product
- * names can differ from this app's, and either side can be renamed at
- * any time, so a name match would silently attach a sale to the wrong
- * product — or break an existing link the moment someone edits a
- * title. `Menu.majooSku` is unique precisely so this lookup can never
- * be ambiguous.
+ * The owner keeps product names identical in Majoo and Parang Ops, so
+ * the name is the link — no SKU needs to be maintained. Names are
+ * compared through `productNameKey` (case, spacing and Unicode form are
+ * ignored), and product names are kept unique under that same key by
+ * menuController, so a lookup can never be ambiguous.
  *
  * The match is resolved on every READ rather than frozen onto the row
- * at import time. That is what makes a later rename or re-categorise
- * flow through to historical sales automatically, and it means a row
- * imported before its product existed starts matching the moment that
- * product is given the SKU — no re-import, no backfill.
+ * at import time, so a row imported before its product existed starts
+ * matching the moment a product with that name is created — no
+ * re-import, no backfill. The flip side: renaming a product in Parang
+ * Ops without renaming it in Majoo too unlinks its past sales until the
+ * names agree again.
  *
- * A matched row reports Product Master's own name and category (the
- * file's own values are kept on the row as an import snapshot, but are
- * not what gets shown). An unmatched row is flagged rather than
- * guessed at: no product is ever created automatically, and its HPP
- * resolves to 0 rather than falling back to the file's own HPP column,
- * which Majoo frequently leaves at 0 anyway — silently mixing "real"
- * and "file-reported" HPP in one table would make the totals
- * meaningless.
+ * An unmatched row is flagged rather than guessed at: no product is
+ * ever created automatically, and its HPP resolves to 0 rather than
+ * falling back to the file's own HPP column, which Majoo frequently
+ * leaves at 0 anyway — silently mixing "real" and "file-reported" HPP
+ * in one table would make the totals meaningless.
  */
-export type SkuIndex = Map<string, ReturnType<typeof serializeMenu>>;
+export type ProductIndex = Map<string, ReturnType<typeof serializeMenu>>;
 
 /**
- * The SKU → Product Master lookup `resolveProductsForRows` runs on. Costs
- * one read of every menu plus a full live re-costing of each recipe, so
- * callers that resolve SEVERAL row sets in one request (the Dashboard
- * resolves the current window, the comparison window, and each recent
- * import) should build it once and pass it in, rather than paying for it
- * per call.
+ * The name → Product Master lookup `resolveProductsForRows` runs on.
+ * Costs one read of every menu plus a full live re-costing of each
+ * recipe, so callers that resolve SEVERAL row sets in one request (the
+ * Dashboard resolves the current window, the comparison window, and each
+ * recent import) should build it once and pass it in, rather than
+ * paying for it per call.
  */
-export async function buildSkuIndex(): Promise<SkuIndex> {
-  const menus = await prisma.menu.findMany({ include: menuInclude });
+export async function buildProductIndex(): Promise<ProductIndex> {
+  const menus = await prisma.menu.findMany({
+    include: menuInclude,
+    // Oldest first, so if legacy data still holds two products whose
+    // names collide, the original one keeps the link.
+    orderBy: { createdAt: "asc" },
+  });
   await attachMenuPrepCosts(menus);
-  const bySku: SkuIndex = new Map();
+  const byName: ProductIndex = new Map();
   for (const menu of menus.map(serializeMenu)) {
-    if (menu.majooSku && menu.majooSku.trim()) {
-      bySku.set(menu.majooSku.trim().toLowerCase(), menu);
-    }
+    const key = productNameKey(menu.menuName);
+    if (key && !byName.has(key)) byName.set(key, menu);
   }
-  return bySku;
+  return byName;
 }
 
 export async function resolveProductsForRows<
   T extends { sku: string; productName: string; quantitySold: number }
->(rows: T[], index?: SkuIndex) {
-  const bySku = index ?? (await buildSkuIndex());
+>(rows: T[], index?: ProductIndex) {
+  const byName = index ?? (await buildProductIndex());
 
   return rows.map((row) => {
-    const sku = (row.sku ?? "").trim();
-    const match = sku ? bySku.get(sku.toLowerCase()) : undefined;
+    const key = productNameKey(row.productName);
+    const match = key ? byName.get(key) : undefined;
 
     return {
       ...row,
-      // Product Master wins for everything displayed; the file's own
-      // productName stays on the row untouched as the import snapshot.
       productId: match?.id ?? null,
       productName: match ? match.menuName : row.productName,
       productCategory: match?.productCategoryName ?? null,
@@ -103,11 +109,10 @@ export async function resolveProductsForRows<
        * by Product Category (Sankey, Avg Product Margin) and filters on
        * it, which a display name alone can't do safely. */
       productCategoryId: match?.productCategoryId ?? null,
-      /** False = this SKU isn't in Product Master. The row is shown
-       * with an Unmatched badge so it can be mapped by hand. */
-      skuMatched: Boolean(match),
-      /** The name exactly as Majoo sent it, so an unmatched row can
-       * still be recognised while being mapped. */
+      /** False = no product in Product Master has this name. The row is
+       * shown with an Unmatched badge so it can be linked by hand. */
+      productMatched: Boolean(match),
+      /** The name exactly as Majoo sent it. */
       importedProductName: row.productName,
       hpp: match ? Math.round(match.totalCogs * row.quantitySold) : 0,
       hppMatched: Boolean(match),
@@ -282,55 +287,60 @@ export async function deleteSalesImport(req: Request, res: Response) {
 }
 
 /**
- * POST /api/sales-imports/map-sku
- * Body: { sku, menuId }
+ * POST /api/sales-imports/map-name
+ * Body: { productName, menuId }
  *
- * Manually links an unmatched Majoo SKU to an existing product, by
- * writing that SKU onto the product itself. There is deliberately no
- * per-row mapping table: SKU is the link, so recording it in the one
- * place that owns it makes every row carrying that SKU resolve at
- * once — across every imported period, past and future — instead of
- * needing the same correction repeated per row.
+ * Links an unmatched Majoo product name to an existing product by
+ * RENAMING that product to Majoo's name — names are the link and are
+ * meant to be identical on both sides, so the fix lives on the product
+ * itself. Every row carrying that name, in every imported period, then
+ * resolves at once.
  *
- * Refuses to steal a SKU already claimed by a different product; the
- * unique index on Menu.majooSku would reject it anyway, but a named
- * conflict is far more useful than a constraint violation.
+ * Refuses if another product already has that name.
  */
-export async function mapSkuToProduct(req: Request, res: Response) {
+export async function mapNameToProduct(req: Request, res: Response) {
   try {
-    const sku = String(req.body?.sku ?? "").trim();
+    const productName = String(req.body?.productName ?? "").trim().replace(/\s+/g, " ");
     const menuId = String(req.body?.menuId ?? "").trim();
 
-    if (!sku) return res.status(400).json({ message: "sku is required" });
+    if (!productName) return res.status(400).json({ message: "productName is required" });
     if (!menuId) return res.status(400).json({ message: "menuId is required" });
 
     const menu = await prisma.menu.findUnique({ where: { id: menuId } });
     if (!menu) return res.status(404).json({ message: "Product not found" });
 
-    const claimed = await prisma.menu.findFirst({
-      where: { majooSku: sku, NOT: { id: menuId } },
-    });
-    if (claimed) {
+    const clash = await findProductNameClash(productName, menuId);
+    if (clash) {
       return res.status(409).json({
-        message: `SKU "${sku}" is already mapped to "${claimed.menuName}". Remove it there first, or pick that product instead.`,
+        message: `Another product is already named "${clash.menuName}". Pick that product instead, or rename it first.`,
       });
     }
 
     const updated = await prisma.menu.update({
       where: { id: menuId },
-      data: { majooSku: sku },
+      data: { menuName: productName },
     });
 
+    if (menu.menuName !== updated.menuName) {
+      await logActivity(prisma, {
+        entityType: "Menu",
+        entityId: updated.id,
+        entityName: updated.menuName,
+        action: "UPDATE",
+        changes: diffFields(menu, updated, ["menuName"] as const),
+        actorName: req.actorName,
+      });
+    }
+
     res.json({
-      message: `SKU "${sku}" is now mapped to "${updated.menuName}". Every sales row with this SKU resolves to it from now on.`,
+      message: `"${menu.menuName}" is now named "${updated.menuName}", matching Majoo. Every sales row with this name resolves to it.`,
       menuId: updated.id,
       menuName: updated.menuName,
-      sku,
     });
   } catch (error) {
-    console.error("mapSkuToProduct error:", error);
+    console.error("mapNameToProduct error:", error);
     res.status(500).json({
-      message: error instanceof Error ? error.message : "Failed to map SKU",
+      message: error instanceof Error ? error.message : "Failed to link product",
     });
   }
 }

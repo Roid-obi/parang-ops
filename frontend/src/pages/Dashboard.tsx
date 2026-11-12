@@ -187,7 +187,7 @@ interface DashboardPageProps {
 /**
  * The Dashboard — a summary page only. Every number on it comes from one
  * aggregating endpoint (GET /api/dashboard) that computes each figure
- * inside the module that owns it: Sales Log's own SKU resolver and Gross
+ * inside the module that owns it: Sales Log's own product-name resolver and Gross
  * Profit formula, Stock List's stock tiering, Products' live recipe
  * costing, Category List / Suppliers' own counts. Nothing is calculated
  * a second time here, and nothing is hard-coded — this file only
@@ -647,16 +647,16 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                             {formatRupiah(imp.revenue)}
                           </td>
                           <td className="px-6 py-3.5 text-right font-mono text-parang-subtle">
-                            {imp.matchedSkus}
+                            {imp.matchedProducts}
                           </td>
                           <td
                             className={`px-6 py-3.5 text-right font-mono ${
-                              imp.unmatchedSkus > 0
+                              imp.unmatchedProducts > 0
                                 ? "font-semibold text-amber-600"
                                 : "text-parang-subtle"
                             }`}
                           >
-                            {imp.unmatchedSkus}
+                            {imp.unmatchedProducts}
                           </td>
                         </tr>
                       ))

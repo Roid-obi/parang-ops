@@ -14,7 +14,6 @@ async function handleResponse<T>(res: Response): Promise<T> {
 function buildPayload(form: NewMenuForm) {
   return {
     menuName: form.menuName,
-    majooSku: form.majooSku || null,
     segment: form.segment,
     productCategoryId: form.productCategoryId || null,
     sellingPrice: Number(form.sellingPrice),

@@ -427,15 +427,13 @@ enum WasteBufferMode {
 
 model Menu {
   id                String           @id @default(uuid())
+  /// Also the link to Majoo: Sales Log rows resolve their product by
+  /// this name (case/spacing-insensitive, see utils/productName.ts), so
+  /// it must match Majoo's product name and is kept unique under that
+  /// comparison by menuController.
   menuName          String           @map("menu_name")
-  /// The SKU this product is known by in Majoo — the single source of
-  /// truth linking Sales Log rows back to Product Master. Unique
-  /// because a SalesImportRow resolves its product by matching this
-  /// exact value (never by name, which can differ from Majoo's or be
-  /// renamed later); two products sharing a SKU would make that match
-  /// ambiguous. Nullable — a product that is never sold through Majoo
-  /// simply has none, and Postgres allows any number of NULLs under a
-  /// unique index.
+  /// LEGACY — no longer used for matching (products are tracked by
+  /// name now) and hidden from the UI. Kept so existing data isn't lost.
   majooSku          String?          @unique @map("majoo_sku")
   segment           MenuSegment      @default(ESPRESSO_BASED) // drives the "New Net Income" donut breakdown
   /// Optional link into the new Category List master data

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import TopBar from "../components/TopBar";
 import ImportSalesModal from "../components/ImportSalesModal";
-import MapSkuModal from "../components/MapSkuModal";
+import MapProductModal from "../components/MapProductModal";
 import SalesRowDetailModal from "../components/SalesRowDetailModal";
 import ExportMenu from "../components/ExportMenu";
 import SimpleAreaChart from "../components/charts/SimpleAreaChart";
@@ -63,7 +63,6 @@ function formatPeriodLabel(startIso: string, endIso: string) {
 
 const EXPORT_COLUMNS: ExportColumn[] = [
   { header: "Produk", key: "produk" },
-  { header: "SKU", key: "sku" },
   { header: "Kategori", key: "kategori" },
   { header: "Jumlah Terjual (pcs)", key: "qtyPcs" },
   { header: "Jumlah Terjual (%)", key: "qtyPercent" },
@@ -77,7 +76,6 @@ const EXPORT_COLUMNS: ExportColumn[] = [
 function toExportRow(r: SalesImportRow) {
   return {
     produk: r.productName,
-    sku: r.sku,
     kategori: r.category || "—",
     qtyPcs: r.quantitySold,
     qtyPercent: formatPercent(r.quantitySoldPercent),
@@ -207,7 +205,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
     const rows = [...detail.rows].sort((a, b) => b.salesRp - a.salesRp);
     if (!search.trim()) return rows;
     const q = search.trim().toLowerCase();
-    return rows.filter((r) => r.productName.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q));
+    return rows.filter((r) => r.productName.toLowerCase().includes(q) || r.importedProductName.toLowerCase().includes(q));
   }, [detail, search]);
 
   // Reset to page 1 whenever the period or the search narrows/widens
@@ -330,7 +328,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
                       }`}
                     >
                       {formatPeriodLabel(imp.periodStart, imp.periodEnd)}
-                      <span className="text-xs text-parang-subtle font-mono">{imp.rowCount} SKU</span>
+                      <span className="text-xs text-parang-subtle font-mono">{imp.rowCount} produk</span>
                     </button>
                   ))}
                 </div>
@@ -492,8 +490,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
                 <table className="w-full table-fixed text-sm">
                   <thead>
                     <tr className="bg-info-container/40 text-[11px] font-semibold uppercase tracking-wide text-parang-subtle text-left">
-                      <th className="px-3.5 py-2 w-[16%]">Produk</th>
-                      <th className="px-3.5 py-2 w-[6%]">SKU</th>
+                      <th className="px-3.5 py-2 w-[22%]">Produk</th>
                       <th className="px-3.5 py-2 w-[9%]">Kategori</th>
                       <th className="px-2 py-2 text-right w-[7%]">Terjual (pcs)</th>
                       <th className="px-2 py-2 text-right w-[7%]">Terjual (%)</th>
@@ -514,9 +511,9 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
                         }`}
                       >
                         {/* Name and Category come from Product Master
-                            via the SKU match — never from the file, and
+                            via the name match — never from the file, and
                             never from a Product Category directly. An
-                            unmatched SKU falls back to Majoo's own name
+                            unmatched name falls back to Majoo's own name
                             and is badged rather than silently guessed. */}
                         <td className="px-3.5 py-2 font-medium text-parang-text">
                           {/* Full name, no truncation — it wraps onto a
@@ -527,15 +524,15 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
                                 to carry now lives in aria-label so the
                                 button still announces itself, and the
                                 tooltip is unchanged. */}
-                            {!r.skuMatched && (
+                            {!r.productMatched && (
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setMappingRow(r);
                                 }}
-                                aria-label={`Unmatched SKU "${r.sku}" — map it to a product`}
-                                title={`SKU "${r.sku}" isn't in Product Master. Click to map it to a product.`}
+                                aria-label={`Unmatched product "${r.importedProductName}" — link it to a product`}
+                                title={`No product named "${r.importedProductName}" in Product Master. Click to link it to a product.`}
                                 className="inline-flex shrink-0 items-center justify-center mt-0.5 p-1 rounded-full bg-status-lowBg text-status-low hover:opacity-80"
                               >
                                 <AlertTriangle className="w-3.5 h-3.5" />
@@ -543,14 +540,11 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
                             )}
                           </div>
                         </td>
-                        <td className="px-3.5 py-2 font-mono text-parang-subtle truncate" title={r.sku}>
-                          {r.sku}
-                        </td>
                         <td
                           className="px-3.5 py-2 text-parang-subtle truncate"
-                          title={r.skuMatched ? r.productCategory || undefined : undefined}
+                          title={r.productMatched ? r.productCategory || undefined : undefined}
                         >
-                          {r.skuMatched ? r.productCategory || "—" : "—"}
+                          {r.productMatched ? r.productCategory || "—" : "—"}
                         </td>
                         <td className="px-2 py-2 text-right font-mono text-parang-text truncate">{r.quantitySold.toLocaleString("id-ID")}</td>
                         <td className="px-2 py-2 text-right font-mono text-parang-subtle truncate">{formatPercent(r.quantitySoldPercent)}</td>
@@ -560,7 +554,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
                             no wrap. Its column is sized for it below. */}
                         <td
                           className="px-3.5 py-2 text-right font-mono text-parang-subtle whitespace-nowrap"
-                          title={r.hppMatched ? "From this product's current recipe cost" : "This SKU isn't in Product Master — showing 0 rather than the file's own HPP"}
+                          title={r.hppMatched ? "From this product's current recipe cost" : "No product with this name in Product Master — showing 0 rather than the file's own HPP"}
                         >
                           {r.hppMatched ? formatRupiah(r.hpp) : "— "}
                         </td>
@@ -623,14 +617,14 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
           onClose={() => setDetailRow(null)}
           // Hands straight over to the existing mapping modal rather
           // than growing a second one.
-          onMapSku={(row) => {
+          onMapProduct={(row) => {
             setDetailRow(null);
             setMappingRow(row);
           }}
         />
       )}
       {mappingRow && (
-        <MapSkuModal
+        <MapProductModal
           row={mappingRow}
           onClose={() => setMappingRow(null)}
           // Re-reads the period so the newly-mapped rows resolve.

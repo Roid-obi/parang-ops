@@ -3,33 +3,30 @@ import { X, AlertTriangle, ArrowRight } from "lucide-react";
 import { Menu } from "../types/menu";
 import { SalesImportRow } from "../types/salesImport";
 import { fetchMenus } from "../api/menus";
-import { mapSkuToProduct } from "../api/salesImports";
+import { mapNameToProduct } from "../api/salesImports";
 import Combobox from "./Combobox";
 import useLockBodyScroll from "./useLockBodyScroll";
 
-interface MapSkuModalProps {
+interface MapProductModalProps {
   row: SalesImportRow;
   onClose: () => void;
-  /** Fires after a successful mapping so the period reloads. */
+  /** Fires after a successful link so the period reloads. */
   onMapped: () => void;
 }
 
 /**
- * Maps an unmatched Majoo SKU onto an existing product.
+ * Links an unmatched Majoo product name to an existing product.
  *
- * The mapping is stored on the PRODUCT (its `majooSku`), not on the
- * sales row — SKU is the link, so recording it where it belongs makes
- * every row carrying that SKU resolve at once, across every imported
- * period, instead of needing the same fix repeated row by row. It also
- * means a later rename or re-categorise of that product flows straight
- * through to the historical sales that reference it.
+ * Products are tracked by NAME, and the owner keeps names identical in
+ * Majoo and Parang Ops — so linking means renaming the chosen product
+ * to Majoo's name. That fixes every row carrying this name at once,
+ * across every imported period.
  *
  * Creating a brand-new product is deliberately NOT done here: products
- * are owned by Product Master, so this points there instead. Give the
- * new product this SKU and these rows match on the next load, with no
- * mapping step at all.
+ * are owned by Product Master, so this points there instead. Create it
+ * with the same name as in Majoo and these rows match on the next load.
  */
-export default function MapSkuModal({ row, onClose, onMapped }: MapSkuModalProps) {
+export default function MapProductModal({ row, onClose, onMapped }: MapProductModalProps) {
   useLockBodyScroll();
   const [products, setProducts] = useState<Menu[]>([]);
   const [menuId, setMenuId] = useState("");
@@ -43,21 +40,22 @@ export default function MapSkuModal({ row, onClose, onMapped }: MapSkuModalProps
   }, []);
 
   const selected = products.find((p) => p.id === menuId);
+  const majooName = row.importedProductName;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!menuId) {
-      setError("Pick the product this SKU belongs to.");
+      setError("Pick the product this name belongs to.");
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
-      await mapSkuToProduct(row.sku, menuId);
+      await mapNameToProduct(majooName, menuId);
       onMapped();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to map SKU.");
+      setError(err instanceof Error ? err.message : "Failed to link product.");
     } finally {
       setSubmitting(false);
     }
@@ -67,7 +65,7 @@ export default function MapSkuModal({ row, onClose, onMapped }: MapSkuModalProps
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-lg animate-scale-in max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider sticky top-0 bg-white z-10">
-          <h2 className="text-lg font-semibold text-parang-text">Map Unmatched SKU</h2>
+          <h2 className="text-lg font-semibold text-parang-text">Link Unmatched Product</h2>
           <button
             type="button"
             onClick={onClose}
@@ -82,14 +80,13 @@ export default function MapSkuModal({ row, onClose, onMapped }: MapSkuModalProps
           <p className="flex items-start gap-2 text-sm text-status-low bg-status-lowBg rounded-md px-3 py-2">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
-              This SKU isn't in Product Master, so the row has no product, category or HPP behind
-              it.
+              No product in Product Master has this name, so the row has no product, category or
+              HPP behind it.
             </span>
           </p>
 
           <div className="rounded-lg border border-parang-outline/40 px-4 py-3 space-y-2">
-            <Detail label="SKU (from Majoo)" value={row.sku || "—"} mono />
-            <Detail label="Product name in the file" value={row.importedProductName} />
+            <Detail label="Product name in Majoo" value={majooName} />
             <Detail
               label="Sold this period"
               value={`${row.quantitySold.toLocaleString("id-ID")} pcs`}
@@ -99,13 +96,12 @@ export default function MapSkuModal({ row, onClose, onMapped }: MapSkuModalProps
 
           <label className="block">
             <span className="block text-sm font-medium text-parang-text mb-1.5">
-              Map to product<span className="text-status-low"> *</span>
+              Link to product<span className="text-status-low"> *</span>
             </span>
             <Combobox
               options={products.map((p) => ({
                 value: p.id,
                 label: p.menuName,
-                meta: p.majooSku ? `current SKU: ${p.majooSku}` : "no SKU yet",
               }))}
               value={menuId}
               onChange={setMenuId}
@@ -114,26 +110,19 @@ export default function MapSkuModal({ row, onClose, onMapped }: MapSkuModalProps
             />
           </label>
 
-          {selected?.majooSku && selected.majooSku !== row.sku && (
-            <p className="text-xs text-status-low bg-status-lowBg rounded-md px-3 py-2">
-              "{selected.menuName}" already carries SKU{" "}
-              <span className="font-mono">{selected.majooSku}</span> — mapping will replace it, and
-              any rows using the old SKU will become unmatched.
-            </p>
-          )}
-
-          {menuId && (
-            <p className="flex items-center gap-2 text-xs text-parang-subtle bg-info-container rounded-md px-3 py-2">
-              <span className="font-mono">{row.sku}</span>
+          {selected && (
+            <p className="flex flex-wrap items-center gap-2 text-xs text-parang-subtle bg-info-container rounded-md px-3 py-2">
+              <span>Product will be renamed:</span>
+              <span className="font-medium">{selected.menuName}</span>
               <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-              <span className="font-medium">{selected?.menuName}</span>
-              <span>— applies to every period, not just this one.</span>
+              <span className="font-medium">{majooName}</span>
+              <span>— so it matches Majoo in every period.</span>
             </p>
           )}
 
           <p className="text-xs text-parang-subtle">
-            Need a product that doesn't exist yet? Create it under Master Data › Products with this
-            SKU — these rows will match on their own, no mapping needed.
+            Need a product that doesn't exist yet? Create it under Master Data › Products with
+            exactly this name — these rows will match on their own.
           </p>
 
           {error && (
@@ -153,7 +142,7 @@ export default function MapSkuModal({ row, onClose, onMapped }: MapSkuModalProps
               disabled={submitting || !menuId}
               className="px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep disabled:opacity-50"
             >
-              {submitting ? "Mapping..." : "Map SKU"}
+              {submitting ? "Linking..." : "Link Product"}
             </button>
           </div>
         </form>

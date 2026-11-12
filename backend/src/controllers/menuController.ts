@@ -11,6 +11,36 @@ import {
 } from "../utils/costing";
 import { attachNestedPrepCosts } from "../utils/nestedPrepCosts";
 import { logActivity, diffFields } from "../utils/activityLog";
+import { productNameKey } from "../utils/productName";
+
+/**
+ * Product names are how sales are tracked from Majoo (see
+ * salesImportController's resolveProductsForRows), so two products may
+ * not share a name under `productNameKey` — otherwise a Majoo row
+ * couldn't tell which one it belongs to. Returns the other product
+ * already holding `name`, if any. Compared in JS rather than SQL
+ * because the key also folds spacing and Unicode form, which a plain
+ * case-insensitive DB filter wouldn't.
+ */
+export async function findProductNameClash(name: string, excludeId?: string) {
+  const key = productNameKey(name);
+  if (!key) return null;
+  const menus = await prisma.menu.findMany({
+    where: excludeId ? { NOT: { id: excludeId } } : undefined,
+    select: { id: true, menuName: true },
+  });
+  return menus.find((m) => productNameKey(m.menuName) === key) ?? null;
+}
+
+/** Trims and collapses inner spaces, so what's stored is exactly what
+ * should be typed into Majoo too. */
+function cleanProductName(name: unknown): string {
+  return String(name ?? "").trim().replace(/\s+/g, " ");
+}
+
+function nameClashMessage(name: string) {
+  return `A product named "${name}" already exists. Product names must be unique — they are how sales from Majoo are matched.`;
+}
 
 const MENU_LOG_FIELDS = [
   "menuName",
@@ -416,7 +446,7 @@ async function buildIngredientRows(
 
 /**
  * GET /api/menus
- * Supports ?search= (matches menuName or majooSku), ?segment= (exact
+ * Supports ?search= (matches menuName), ?segment= (exact
  * match), pagination via ?page=&limit=. Also returns a `summary`
  * computed over the full filtered set (not just the current page):
  * total menu count, avg selling price, avg COGS, avg margin.
@@ -432,10 +462,7 @@ export async function getMenus(req: Request, res: Response) {
     const andConditions: any[] = [];
     if (search) {
       andConditions.push({
-        OR: [
-          { menuName: { contains: search, mode: "insensitive" as const } },
-          { majooSku: { contains: search, mode: "insensitive" as const } },
-        ],
+        menuName: { contains: search, mode: "insensitive" as const },
       });
     }
     if (segment) andConditions.push({ segment });
@@ -515,7 +542,7 @@ export async function getMenuById(req: Request, res: Response) {
 
 /**
  * POST /api/menus
- * Body: { menuName, majooSku, segment, sellingPrice,
+ * Body: { menuName, segment, sellingPrice,
  *         wasteBufferMode?, wasteBufferValue?,
  *         ingredients: [{ sourceType, ingredientId, quantity }] }
  */
@@ -532,10 +559,15 @@ export async function createMenu(req: Request, res: Response) {
       ingredients,
     } = req.body;
 
-    if (!menuName || sellingPrice === undefined) {
+    const cleanName = cleanProductName(menuName);
+    if (!cleanName || sellingPrice === undefined) {
       return res.status(400).json({
         message: "menuName and sellingPrice are required fields",
       });
+    }
+    const clash = await findProductNameClash(cleanName);
+    if (clash) {
+      return res.status(409).json({ message: nameClashMessage(clash.menuName) });
     }
     if (!Array.isArray(ingredients) || ingredients.length === 0) {
       return res.status(400).json({
@@ -556,7 +588,7 @@ export async function createMenu(req: Request, res: Response) {
 
     const menu = await prisma.menu.create({
       data: {
-        menuName,
+        menuName: cleanName,
         majooSku: majooSku || null,
         segment: segment ?? "ESPRESSO_BASED",
         // Optional link into the new Category List module (Product
@@ -628,6 +660,18 @@ export async function updateMenu(req: Request, res: Response) {
       return res.status(400).json({ message: "wasteBufferMode must be PERCENTAGE or FIXED" });
     }
 
+    let newMenuName = existing.menuName;
+    if (menuName !== undefined) {
+      newMenuName = cleanProductName(menuName);
+      if (!newMenuName) {
+        return res.status(400).json({ message: "menuName cannot be empty" });
+      }
+      const clash = await findProductNameClash(newMenuName, existing.id);
+      if (clash) {
+        return res.status(409).json({ message: nameClashMessage(clash.menuName) });
+      }
+    }
+
     const newSellingPrice =
       sellingPrice !== undefined ? Number(sellingPrice) : existing.sellingPrice;
     const newWasteBufferMode =
@@ -652,7 +696,7 @@ export async function updateMenu(req: Request, res: Response) {
       return tx.menu.update({
         where: { id: existing.id },
         data: {
-          menuName: menuName ?? existing.menuName,
+          menuName: newMenuName,
           majooSku: majooSku !== undefined ? majooSku || null : existing.majooSku,
           segment: segment ?? existing.segment,
           productCategoryId:

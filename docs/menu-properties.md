@@ -37,7 +37,7 @@ Definisi dan resep untuk membuat bahan olahan (contoh: *Simple Syrup*, *Cold Bre
 
 ### E. Products (Menu Makanan/Minuman)
 Daftar produk jadi yang dijual ke pelanggan.
-*   **Product Name & SKU**: Nama menu dan kode SKU (biasanya disamakan dengan SKU di POS Majoo).
+*   **Product Name**: Nama menu — **harus sama persis dengan nama produk di POS Majoo**, karena penjualan dari Majoo dicocokkan ke produk lewat nama (huruf besar/kecil dan spasi berlebih diabaikan). Nama produk wajib unik. SKU tidak dipakai lagi.
 *   **Product Category**: Kategori menu di kasir. **(Sumber: Menu Category List -> Tab Product)**
 *   **Segment**: Segmen menu untuk laporan penjualan. **(Sumber: Dropdown bawaan/Fixed Enum: Espresso Based, Non-Coffee, Pastry/Food)**
 *   **Selling Price & Waste Buffer**: Harga jual dan persentase buangan/toleransi *waste*.

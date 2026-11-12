@@ -18,7 +18,7 @@ interface MapExtraModalProps {
  * Links a Sub Ekstra option (e.g. Beans › Seasonal) to the Product whose
  * recipe is one serving of it (e.g. "Beans Seasonal" = 18 g Kirana
  * Blend). The link is stored per (Ekstra, Sub Ekstra) pair, so it
- * applies to every imported period at once — same idea as MapSkuModal.
+ * applies to every imported period at once — same idea as MapProductModal.
  *
  * Products in the "Additional" category are listed first, since that's
  * where these option recipes live; any product can still be picked.
