@@ -112,9 +112,9 @@ export default function NewPackedStockModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl animate-scale-in max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b-2 border-parang-text sticky top-0 bg-white">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl animate-scale-in max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b-2 border-parang-text sticky top-0 bg-white">
           <div className="flex items-center gap-3">
             {onBack && (
               <button
@@ -137,7 +137,7 @@ export default function NewPackedStockModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="px-6 py-5 space-y-5">
+        <form onSubmit={handleSubmit} className="px-4 sm:px-6 py-5 space-y-5">
           {/* Section rule, per the reference: a label with a hairline
               running out to the right edge. */}
           <div className="flex items-center gap-4">
@@ -165,7 +165,7 @@ export default function NewPackedStockModal({
             </p>
           )}
 
-          <div className="grid grid-cols-[1fr_180px_140px] gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_180px_140px] gap-4">
             <Field
               label={selected?.isBlend ? "Source Stock Items" : "Source Stock Item"}
               hint="From the repacked item — not editable here."
@@ -225,7 +225,7 @@ export default function NewPackedStockModal({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Repacked By" hint="From your logged-in PIN — see Staff.">
               <div className="relative">
                 <input

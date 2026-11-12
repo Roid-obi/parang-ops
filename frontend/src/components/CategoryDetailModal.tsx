@@ -96,9 +96,9 @@ export default function CategoryDetailModal({ kind, categoryId, onClose }: Categ
   const totalCount = detail == null ? 0 : config.total(detail);
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-lg animate-scale-in max-h-[85vh] flex flex-col">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider shrink-0">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider shrink-0">
           <div className="flex items-center gap-2.5">
             <h2 className="text-lg font-bold text-parang-text">Category</h2>
             {kind === "inventory" && detail && (
@@ -118,12 +118,12 @@ export default function CategoryDetailModal({ kind, categoryId, onClose }: Categ
         </div>
 
         {loading ? (
-          <p className="px-6 py-8 text-sm text-parang-subtle">Loading category...</p>
+          <p className="px-4 sm:px-6 py-8 text-sm text-parang-subtle">Loading category...</p>
         ) : error ? (
-          <p className="px-6 py-8 text-sm text-status-low">{error}</p>
+          <p className="px-4 sm:px-6 py-8 text-sm text-status-low">{error}</p>
         ) : detail ? (
           <>
-            <div className="grid grid-cols-2 gap-4 bg-gray-50 px-6 py-4 shrink-0">
+            <div className="grid grid-cols-2 gap-4 bg-gray-50 px-4 sm:px-6 py-4 shrink-0">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-parang-subtle mb-1">
                   Description
@@ -140,7 +140,7 @@ export default function CategoryDetailModal({ kind, categoryId, onClose }: Categ
               </div>
             </div>
 
-            <div className="px-6 pt-4 shrink-0">
+            <div className="px-4 sm:px-6 pt-4 shrink-0">
               <div className="flex items-center gap-2 px-3 py-2 rounded-md border border-parang-outline bg-white">
                 <Search className="w-4 h-4 text-parang-subtle shrink-0" />
                 <input
@@ -153,7 +153,7 @@ export default function CategoryDetailModal({ kind, categoryId, onClose }: Categ
               </div>
             </div>
 
-            <div className="px-6 py-3 overflow-y-auto flex-1">
+            <div className="px-4 sm:px-6 py-3 overflow-y-auto flex-1">
               <div className="rounded-lg border border-parang-outline/30 overflow-hidden">
                 <div className="bg-gray-50 px-3.5 py-2 text-xs font-semibold uppercase tracking-wide text-parang-subtle">
                   {config.rowHeader}

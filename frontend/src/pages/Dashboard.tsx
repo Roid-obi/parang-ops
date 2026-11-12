@@ -135,21 +135,21 @@ function Skeleton({ className = "" }: { className?: string }) {
 function DashboardSkeleton() {
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
         <Skeleton className="h-36" />
         <Skeleton className="h-36" />
         <Skeleton className="h-36" />
       </div>
       <Skeleton className="h-40" />
-      <div className="grid grid-cols-3 gap-5">
-        <Skeleton className="col-span-2 h-[500px]" />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <Skeleton className="lg:col-span-2 h-[500px]" />
         <div className="space-y-5">
           <Skeleton className="h-56" />
           <Skeleton className="h-56" />
         </div>
       </div>
       <Skeleton className="h-64" />
-      <div className="grid grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Skeleton className="h-64" />
         <Skeleton className="h-64" />
       </div>
@@ -268,7 +268,7 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
   return (
     <>
 
-      <main className="min-w-0 flex-1 animate-fade-in-up px-10 py-8">
+      <main className="page-main min-w-0 flex-1 animate-fade-in-up">
         <TopBar
           breadcrumb={
             <>
@@ -279,9 +279,9 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
 
         {/* Header — the month picker sits level with the greeting, since
             it scopes everything below it. */}
-        <div className="mb-6 flex items-start justify-between gap-4">
+        <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-3xl font-bold text-parang-text">
+            <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">
               {greeting()}, {staff?.nickname ?? "there"}
             </h1>
             <p className="mt-1 text-sm text-parang-subtle">
@@ -313,7 +313,7 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
             className={`space-y-5 transition-opacity ${loading ? "pointer-events-none opacity-60" : ""}`}
           >
             {/* --- Section 1 — Executive KPI --------------------------- */}
-            <div className="grid grid-cols-3 gap-5">
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
               <KPICard
                 icon={<Wallet className="h-4 w-4" />}
                 label="Monthly Revenue"
@@ -351,7 +351,7 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                   Business Health snapshot
                 </h2>
               </div>
-              <div className="flex divide-x divide-parang-divider border-t border-parang-divider">
+              <div className="grid grid-cols-1 divide-y divide-parang-divider border-t border-parang-divider sm:grid-cols-3 sm:divide-x sm:divide-y-0">
                 <HealthMetric label="Net Margin %" percent={data.health.netMarginPercent} />
                 <HealthMetric
                   label="Avg Product Margin %"
@@ -365,8 +365,8 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
             </div>
 
             {/* --- Sections 3, 4 & 5 ---------------------------------- */}
-            <div className="grid grid-cols-3 gap-5">
-              <div className="col-span-2 min-w-0">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+              <div className="min-w-0 lg:col-span-2">
                 <ChartCard
                   title="Sankey Diagram"
                   headerRight={
@@ -446,7 +446,8 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                   Order Items
                 </button>
               </div>
-              <table className="w-full table-fixed text-sm">
+              <div className="overflow-x-auto">
+              <table className="w-full table-fixed text-sm min-w-[480px] lg:min-w-0">
                 <thead>
                   <tr className="border-y border-parang-divider bg-gray-50/60 text-left text-[11px] font-semibold uppercase tracking-wide text-parang-subtle">
                     <th className="w-[26%] px-6 py-3">Item Name</th>
@@ -518,6 +519,7 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                   )}
                 </tbody>
               </table>
+              </div>
 
               {watchlist.length > 0 && (
                 <div className="border-t border-parang-divider px-6 py-3.5">
@@ -535,7 +537,7 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
             </div>
 
             {/* --- Sections 7 & 8 ------------------------------------- */}
-            <div className="grid grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
               {/* Section 7 — Recent Purchases */}
               <div className="min-w-0 rounded-lg border border-parang-outline/20 bg-white shadow-sm">
                 <div className="flex items-center justify-between px-6 py-4">
@@ -548,7 +550,8 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                     View all
                   </button>
                 </div>
-                <table className="w-full table-fixed text-sm">
+                <div className="overflow-x-auto">
+                <table className="w-full table-fixed text-sm min-w-[480px] lg:min-w-0">
                   <thead>
                     <tr className="border-y border-parang-divider text-left text-xs text-parang-subtle">
                       <th className="w-[26%] px-6 py-3 font-medium">Supplier</th>
@@ -589,6 +592,7 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                     )}
                   </tbody>
                 </table>
+                </div>
               </div>
 
               {/* Section 8 — Recent Sales Import */}
@@ -605,7 +609,8 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                     View all
                   </button>
                 </div>
-                <table className="w-full table-fixed text-sm">
+                <div className="overflow-x-auto">
+                <table className="w-full table-fixed text-sm min-w-[480px] lg:min-w-0">
                   <thead>
                     <tr className="border-y border-parang-divider text-left text-xs text-parang-subtle">
                       <th className="w-[30%] px-6 py-3 font-medium">Period</th>
@@ -663,6 +668,7 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                     )}
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
           </div>

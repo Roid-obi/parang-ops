@@ -203,7 +203,7 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
   return (
     <>
 
-      <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
+      <main className="page-main flex-1 min-w-0 animate-fade-in-up">
         <PageHeader>
           <TopBar
             breadcrumb={
@@ -212,7 +212,7 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
               </>
             }
             search={
-              <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white w-64">
+              <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
                 <Search className="w-4 h-4 text-parang-subtle shrink-0" />
                 <input
                   type="text"
@@ -258,9 +258,9 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
             }
           />
 
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-3xl font-bold text-parang-text">Preparation Log</h1>
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">Preparation Log</h1>
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => setResetModalOpen(true)}
@@ -514,7 +514,7 @@ function FilterPanel({
     : prepItems;
 
   return (
-    <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-lg border border-parang-outline/40 shadow-xl z-20 p-5">
+    <div className="absolute right-0 top-full mt-2 w-[calc(100vw-2rem)] sm:w-80 max-h-[70vh] overflow-y-auto bg-white rounded-lg border border-parang-outline/40 shadow-xl z-20 p-5">
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-semibold text-parang-text">Filters</h3>
         <button

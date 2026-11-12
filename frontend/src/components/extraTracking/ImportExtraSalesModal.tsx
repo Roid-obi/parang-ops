@@ -67,9 +67,9 @@ export default function ImportExtraSalesModal({ onClose, onImported }: ImportExt
   const groupCount = parsed ? new Set(parsed.rows.map((r) => r.extraName.toLowerCase())).size : 0;
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-lg animate-scale-in max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider sticky top-0 bg-white">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-lg animate-scale-in max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider sticky top-0 bg-white">
           <h2 className="text-lg font-semibold text-parang-text">Import Ekstra Data</h2>
           <button
             type="button"
@@ -81,7 +81,7 @@ export default function ImportExtraSalesModal({ onClose, onImported }: ImportExt
           </button>
         </div>
 
-        <div className="px-6 py-5 space-y-4">
+        <div className="px-4 sm:px-6 py-5 space-y-4">
           <p className="text-sm text-parang-subtle">
             Upload Majoo's "Laporan Penjualan Sub Ekstra (Rangkuman)" export for one period. It lists
             every option picked at the till — Ice/Hot, Beans Classic/Seasonal, Flavour — including
@@ -169,7 +169,7 @@ export default function ImportExtraSalesModal({ onClose, onImported }: ImportExt
           )}
         </div>
 
-        <div className="flex justify-end gap-3 px-6 py-4 border-t border-parang-divider bg-gray-50">
+        <div className="flex justify-end gap-3 px-4 sm:px-6 py-4 border-t border-parang-divider bg-gray-50">
           <button
             type="button"
             onClick={onClose}

@@ -24,7 +24,8 @@ export default function LinkedInventoryTable({ items, onRemove }: LinkedInventor
 
   return (
     <div className="rounded-lg border border-parang-outline/30 overflow-hidden">
-      <table className="w-full text-sm">
+      <div className="overflow-x-auto">
+      <table className="w-full text-sm min-w-[480px] lg:min-w-0">
         <thead>
           <tr className="bg-accent-primary/5 text-left text-xs uppercase tracking-wide text-parang-subtle">
             <th className="px-4 py-2.5 font-semibold">Inventory Type</th>
@@ -68,6 +69,7 @@ export default function LinkedInventoryTable({ items, onRemove }: LinkedInventor
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

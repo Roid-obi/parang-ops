@@ -72,9 +72,9 @@ export default function RepackedItemDetailsModal({
     : filteredHistory.slice(0, HISTORY_PREVIEW);
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl animate-scale-in max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider sticky top-0 bg-white z-10">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl animate-scale-in max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider sticky top-0 bg-white z-10">
           <h2 className="text-lg font-semibold text-parang-text">Repacked Item Details</h2>
           <button
             type="button"
@@ -86,7 +86,7 @@ export default function RepackedItemDetailsModal({
           </button>
         </div>
 
-        <div className="px-6 py-5 space-y-5">
+        <div className="px-4 sm:px-6 py-5 space-y-5">
           {error && (
             <p className="text-sm text-status-low bg-status-lowBg rounded-md px-3 py-2">{error}</p>
           )}
@@ -96,7 +96,7 @@ export default function RepackedItemDetailsModal({
           {item && (
             <>
               {/* Basic info */}
-              <div className="rounded-lg border border-parang-outline/40 px-6 py-5 grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-5">
+              <div className="rounded-lg border border-parang-outline/40 px-4 sm:px-6 py-5 grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-5">
                 <Detail label="Repacked Item Name" value={item.name} strong />
                 <div>
                   <FieldLabel>Status</FieldLabel>
@@ -158,7 +158,7 @@ export default function RepackedItemDetailsModal({
 
               {/* Repacking history */}
               <div className="rounded-lg border border-parang-outline/40 overflow-hidden">
-                <div className="flex items-center justify-between gap-4 px-6 py-4">
+                <div className="flex items-center justify-between gap-4 px-4 sm:px-6 py-4">
                   <h3 className="text-base font-semibold text-parang-text">Repacking History</h3>
                   <div className="flex items-center gap-2 px-3 py-2 rounded-md border border-parang-outline bg-white w-56">
                     <Search className="w-4 h-4 text-parang-subtle shrink-0" />
@@ -173,47 +173,49 @@ export default function RepackedItemDetailsModal({
                 </div>
 
                 {item.history.length === 0 ? (
-                  <p className="px-6 pb-5 text-sm text-parang-subtle">
+                  <p className="px-4 sm:px-6 pb-5 text-sm text-parang-subtle">
                     No repacking runs yet — record one from Inventory › Repacked Stock and it'll
                     show up here.
                   </p>
                 ) : (
                   <>
-                    <table className="w-full text-sm">
+                    <div className="overflow-x-auto">
+                    <table className="w-full text-sm min-w-[480px] lg:min-w-0">
                       <thead>
                         <tr className="bg-gray-50 text-left text-xs uppercase tracking-wide text-parang-subtle">
-                          <th className="px-6 py-3 font-semibold">Date</th>
-                          <th className="px-6 py-3 font-semibold">Quantity Produced</th>
-                          <th className="px-6 py-3 font-semibold">Repacked by</th>
-                          <th className="px-6 py-3 font-semibold">Remaining</th>
+                          <th className="px-4 sm:px-6 py-3 font-semibold">Date</th>
+                          <th className="px-4 sm:px-6 py-3 font-semibold">Quantity Produced</th>
+                          <th className="px-4 sm:px-6 py-3 font-semibold">Repacked by</th>
+                          <th className="px-4 sm:px-6 py-3 font-semibold">Remaining</th>
                         </tr>
                       </thead>
                       <tbody>
                         {visibleHistory.map((run) => (
                           <tr key={run.id} className="border-t border-parang-divider">
-                            <td className="px-6 py-3.5 text-parang-text whitespace-nowrap">
+                            <td className="px-4 sm:px-6 py-3.5 text-parang-text whitespace-nowrap">
                               {formatDateTime(run.packedAt)}
                             </td>
-                            <td className="px-6 py-3.5 font-semibold text-parang-text whitespace-nowrap">
+                            <td className="px-4 sm:px-6 py-3.5 font-semibold text-parang-text whitespace-nowrap">
                               {run.qtyProduced} Pack{run.qtyProduced === 1 ? "" : "s"}
                             </td>
-                            <td className="px-6 py-3.5 text-parang-text whitespace-nowrap">
+                            <td className="px-4 sm:px-6 py-3.5 text-parang-text whitespace-nowrap">
                               {run.packedBy}
                             </td>
-                            <td className="px-6 py-3.5 font-mono text-parang-subtle whitespace-nowrap">
+                            <td className="px-4 sm:px-6 py-3.5 font-mono text-parang-subtle whitespace-nowrap">
                               {run.qtyRemaining} left
                             </td>
                           </tr>
                         ))}
                         {visibleHistory.length === 0 && (
                           <tr className="border-t border-parang-divider">
-                            <td colSpan={4} className="px-6 py-4 text-sm text-parang-subtle">
+                            <td colSpan={4} className="px-4 sm:px-6 py-4 text-sm text-parang-subtle">
                               No runs match "{historySearch}".
                             </td>
                           </tr>
                         )}
                       </tbody>
                     </table>
+                    </div>
 
                     {filteredHistory.length > HISTORY_PREVIEW && (
                       <button
@@ -233,7 +235,7 @@ export default function RepackedItemDetailsModal({
           )}
         </div>
 
-        <div className="flex justify-end gap-3 px-6 py-4 border-t border-parang-divider bg-gray-50 rounded-b-lg">
+        <div className="flex justify-end gap-3 px-4 sm:px-6 py-4 border-t border-parang-divider bg-gray-50 rounded-b-lg">
           <button
             type="button"
             onClick={onClose}

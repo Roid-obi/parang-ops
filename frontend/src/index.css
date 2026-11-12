@@ -21,6 +21,22 @@ body {
     display: none;
   }
 
+  /* Every page's <main> padding, one place: 16px on phones, 24px on
+   * tablets, the original 40px/32px from lg up (desktop unchanged).
+   * .page-header cancels exactly this padding — keep the two in sync. */
+  .page-main {
+    @apply px-4 py-4 md:px-6 md:py-6 lg:px-10 lg:py-8;
+  }
+  /* Sticky only from md up: on phones the header wraps to several rows
+   * and would eat most of the screen if pinned, and the mobile top bar
+   * already owns the top edge there. */
+  .page-header {
+    @apply relative md:sticky md:top-0 z-30 mb-6 bg-white border-b border-parang-divider
+      -mx-4 px-4 -mt-4 pt-4
+      md:-mx-6 md:px-6 md:-mt-6 md:pt-6
+      lg:-mx-10 lg:px-10 lg:-mt-8 lg:pt-8;
+  }
+
   .input {
     @apply w-full rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-900
       placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-900/10

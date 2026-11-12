@@ -134,7 +134,7 @@ function AppContent() {
   }
 
   return (
-    <div className="flex min-h-screen bg-parang-bg">
+    <div className="flex min-h-screen flex-col bg-parang-bg md:flex-row">
       <NetworkActivityBar />
       <Sidebar activePage={activeTab} onNavigate={navigate} />
       {/* Every page visited stays mounted — only hidden — so returning to

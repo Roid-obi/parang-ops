@@ -257,9 +257,9 @@ export default function NewPurchaseModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-xl animate-scale-in max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider sticky top-0 bg-white">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-xl animate-scale-in max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider sticky top-0 bg-white">
           <div className="flex items-center gap-3">
             {onBack && (
               <button type="button" onClick={onBack} className="text-parang-subtle hover:text-parang-text">
@@ -273,7 +273,7 @@ export default function NewPurchaseModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+        <form onSubmit={handleSubmit} className="px-4 sm:px-6 py-5 space-y-4">
           {/* Supplier comes FIRST — everything below is scoped to it. */}
           <Field
             label="Supplier"
@@ -309,7 +309,7 @@ export default function NewPurchaseModal({
                     const baseQty = (Number(item.quantity) || 0) * factor;
                     return (
                       <div key={index} className="space-y-1">
-                        <div className="grid grid-cols-[1fr_110px_130px_auto] gap-2 items-end">
+                        <div className="grid grid-cols-[1fr_1fr_auto] [&>*:first-child]:col-span-3 sm:grid-cols-[1fr_110px_130px_auto] sm:[&>*:first-child]:col-span-1 gap-2 items-end">
                           <Field label={index === 0 ? "Item" : undefined}>
                             <Combobox
                               options={itemOptions}
@@ -399,7 +399,7 @@ export default function NewPurchaseModal({
             />
           </Field>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Purchased By (Auto)" hint="From your logged-in PIN — see Staff.">
               <input
                 type="text"

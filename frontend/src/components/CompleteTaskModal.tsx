@@ -46,9 +46,9 @@ export default function CompleteTaskModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-md animate-scale-in">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider">
           <h2 className="text-lg font-semibold text-parang-text">{task.name}</h2>
           <button
             type="button"
@@ -60,7 +60,7 @@ export default function CompleteTaskModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+        <form onSubmit={handleSubmit} className="px-4 sm:px-6 py-5 space-y-4">
           <label className="block">
             <span className="block text-sm font-medium text-parang-text mb-1.5">
               {task.notesLabel || "Notes"}

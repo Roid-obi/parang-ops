@@ -64,9 +64,9 @@ export default function AdjustStockModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-md animate-scale-in">
-        <div className="flex items-start justify-between px-6 py-4 border-b border-parang-divider">
+        <div className="flex items-start justify-between px-4 sm:px-6 py-4 border-b border-parang-divider">
           <div className="flex items-start gap-3">
             <span className="w-9 h-9 rounded-full bg-info-container flex items-center justify-center shrink-0">
               <SlidersHorizontal className="w-4 h-4 text-parang-text" />
@@ -86,7 +86,7 @@ export default function AdjustStockModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+        <form onSubmit={handleSubmit} className="px-4 sm:px-6 py-5 space-y-4">
           <Field
             label="Quantity Change"
             required

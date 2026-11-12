@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { BREAKPOINTS, useMediaQuery } from "../hooks/useMediaQuery";
 import { verifyPin, checkAuthStatus } from "../api/auth";
 import { UnlockedStaff } from "../types/auth";
 
@@ -59,6 +60,10 @@ export default function PinGate({ onUnlock }: PinGateProps) {
   const [shake, setShake] = useState(false);
   const [showUniversalHint, setShowUniversalHint] = useState(false);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  // Phones get a single-panel layout: the PIN card fills the screen and
+  // `--u` is scaled off a ~720-design-px-wide column instead of the
+  // 1920×1080 frame, which would shrink everything to ~20%.
+  const compact = !useMediaQuery(BREAKPOINTS.md);
 
   /* Park the caret on the first empty box — on mount, and again once a
    * failed attempt finishes. It has to wait for `submitting` to clear:
@@ -132,7 +137,9 @@ export default function PinGate({ onUnlock }: PinGateProps) {
     <div
       className="fixed inset-0 z-[100] overflow-hidden bg-white animate-fade-in"
       style={{
-        ["--u" as string]: "min(100vw / 1920, 100vh / 1080)",
+        ["--u" as string]: compact
+          ? "min(100vw / 720, 100dvh / 1080)"
+          : "min(100vw / 1920, 100vh / 1080)",
         fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
       }}
     >
@@ -175,15 +182,15 @@ export default function PinGate({ onUnlock }: PinGateProps) {
       <div
         className="absolute inset-y-0 right-0 bg-white"
         style={{
-          left: CARD_LEFT,
-          borderTopLeftRadius: u(50),
-          borderBottomLeftRadius: u(50),
-          boxShadow: "0 0 80px rgba(29, 18, 2, 0.14)",
+          left: compact ? 0 : CARD_LEFT,
+          borderTopLeftRadius: compact ? 0 : u(50),
+          borderBottomLeftRadius: compact ? 0 : u(50),
+          boxShadow: compact ? "none" : "0 0 80px rgba(29, 18, 2, 0.14)",
         }}
       >
         <div
           className="flex h-full flex-col items-center text-center"
-          style={{ paddingTop: u(270.7), color: INK }}
+          style={{ paddingTop: u(270.7), color: INK, paddingInline: compact ? "1rem" : undefined }}
         >
           <h1 className="font-bold" style={{ fontSize: u(63), lineHeight: 1 }}>
             {greeting()}, <span className="italic">{BRAND_SHORT_NAME}</span>!

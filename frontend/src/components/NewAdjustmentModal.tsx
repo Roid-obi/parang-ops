@@ -115,9 +115,9 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-parang-text/20 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-parang-text/20 backdrop-blur-sm animate-fade-in">
       <div className="w-full max-w-lg bg-white rounded-xl shadow-2xl overflow-hidden animate-slide-up">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-outline bg-gray-50">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-outline bg-gray-50">
           <h2 className="text-lg font-bold text-parang-text">{title}</h2>
           <button type="button" onClick={onClose} className="p-1 text-parang-subtle hover:text-parang-text rounded-md hover:bg-gray-200 transition-colors">
             <X className="w-5 h-5" />
@@ -125,7 +125,7 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="block">
               <span className="block text-sm font-medium text-parang-text mb-1.5">Item Type</span>
               <select 
@@ -215,7 +215,7 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
             <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-parang-neutral hover:text-parang-text hover:bg-gray-100 rounded-md">
               Cancel
             </button>
-            <button type="submit" disabled={saving || !itemId} className="flex items-center gap-2 px-6 py-2 bg-accent-primary hover:bg-accent-primaryDeep text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50 transition-colors">
+            <button type="submit" disabled={saving || !itemId} className="flex items-center gap-2 px-4 sm:px-6 py-2 bg-accent-primary hover:bg-accent-primaryDeep text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50 transition-colors">
               <Save className="w-4 h-4" />
               {saving ? "Saving..." : "Save"}
             </button>

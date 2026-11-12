@@ -53,9 +53,9 @@ export default function PrepLogDetailsModal({
   const inStock = item.stok > 0;
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl animate-scale-in max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider sticky top-0 bg-white z-10">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl animate-scale-in max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider sticky top-0 bg-white z-10">
           <div>
             <h2 className="text-lg font-semibold text-parang-text">{item.name}</h2>
             <p className="text-sm text-parang-subtle">{item.prepCategoryName || "—"}</p>
@@ -70,7 +70,7 @@ export default function PrepLogDetailsModal({
           </button>
         </div>
 
-        <div className="px-6 py-5 space-y-6">
+        <div className="px-4 sm:px-6 py-5 space-y-6">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-4">
             <Detail
               label="Stock Qty"
@@ -125,7 +125,8 @@ export default function PrepLogDetailsModal({
               <p className="text-sm text-parang-subtle mt-1.5">No batches logged yet.</p>
             ) : (
               <div className="border border-parang-divider rounded-lg overflow-hidden mt-1.5">
-                <table className="w-full text-sm">
+                <div className="overflow-x-auto">
+                <table className="w-full text-sm min-w-[480px] lg:min-w-0">
                   <thead>
                     <tr className="bg-gray-50 text-left text-xs uppercase tracking-wide text-parang-subtle">
                       <th className="px-4 py-2 font-semibold">Date</th>
@@ -163,6 +164,7 @@ export default function PrepLogDetailsModal({
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
           </div>
@@ -181,7 +183,7 @@ export default function PrepLogDetailsModal({
           </div>
         </div>
 
-        <div className="flex justify-end gap-3 px-6 py-4 border-t border-parang-divider bg-gray-50 rounded-b-lg">
+        <div className="flex justify-end gap-3 px-4 sm:px-6 py-4 border-t border-parang-divider bg-gray-50 rounded-b-lg">
           <button
             type="button"
             onClick={() => onDelete(item)}

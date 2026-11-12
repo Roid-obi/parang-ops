@@ -43,7 +43,7 @@ export default function SupplierFilters({
   }
 
   return (
-    <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-lg border border-parang-outline/40 shadow-xl z-20 p-5">
+    <div className="absolute right-0 top-full mt-2 w-[calc(100vw-2rem)] sm:w-80 max-h-[70vh] overflow-y-auto bg-white rounded-lg border border-parang-outline/40 shadow-xl z-20 p-5">
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-semibold text-parang-text">Filters</h3>
         <button type="button" onClick={onClose} className="text-xs text-parang-subtle hover:text-parang-text">

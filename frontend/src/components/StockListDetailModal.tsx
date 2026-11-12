@@ -91,10 +91,10 @@ export default function StockListDetailModal({
   }, [ingredient.id]);
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-lg animate-scale-in max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-lg animate-scale-in max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider sticky top-0 bg-white">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider sticky top-0 bg-white">
           <h2 className="text-lg font-semibold text-parang-text">{ingredient.namaBahan}</h2>
           <button
             type="button"
@@ -106,7 +106,7 @@ export default function StockListDetailModal({
           </button>
         </div>
 
-        <div className="px-6 py-5">
+        <div className="px-4 sm:px-6 py-5">
           <div className="grid grid-cols-2 gap-x-6 gap-y-4">
             <Detail
               label="Stock Planned"
@@ -221,7 +221,7 @@ export default function StockListDetailModal({
         </div>
 
         {/* Actions */}
-        <div className="flex justify-end gap-3 px-6 py-4 border-t border-parang-divider bg-gray-50 rounded-b-xl">
+        <div className="flex justify-end gap-3 px-4 sm:px-6 py-4 border-t border-parang-divider bg-gray-50 rounded-b-xl">
           <button
             type="button"
             onClick={() => onDelete(ingredient)}

@@ -84,7 +84,7 @@ export default function TeamAttendancePage({
 
   return (
     <>
-      <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
+      <main className="page-main flex-1 min-w-0 animate-fade-in-up">
         <PageHeader>
           <TopBar
             breadcrumb={
@@ -100,8 +100,8 @@ export default function TeamAttendancePage({
           {/* Each leaf is its own page now — Staff and Attendance are
               separate sidebar entries, so there's no tab bar to switch
               between them here. */}
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-3xl font-bold text-parang-text">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">
               {localTab === "roster" ? "Team Parang" : "Attendance History"}
             </h1>
             {localTab === "roster" && (
@@ -189,7 +189,7 @@ function RosterTab({
   return (
     <>
       <TopBarPortal slot={searchSlot}>
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white w-64">
+        <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
           <Search className="w-4 h-4 text-parang-subtle" />
           <input
             type="text"
@@ -320,7 +320,7 @@ function HistoryTab({
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-4 mb-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         {/* Log Attendance */}
         <div className="bg-white rounded-lg border border-parang-outline/30 shadow-sm p-6">
           <p className="text-xs font-semibold uppercase tracking-wide text-parang-subtle mb-1">
@@ -367,7 +367,7 @@ function HistoryTab({
         </div>
 
         <TopBarPortal slot={searchSlot}>
-          <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white w-64">
+          <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
             <Search className="w-4 h-4 text-parang-subtle" />
             <input
               type="text"
@@ -412,6 +412,9 @@ function HistoryTab({
           )}
         </TopBarPortal>
 
+        {/* Seven columns don't fit a phone: scroll sideways below lg. */}
+        <div className="overflow-x-auto">
+        <div className="min-w-[760px] lg:min-w-0">
         <div className="grid grid-cols-[1.1fr_1fr_0.9fr_0.8fr_0.8fr_0.9fr_0.9fr] gap-4 px-6 py-2 bg-info-container/40 text-[11px] font-semibold uppercase tracking-wide text-parang-subtle">
           <span>Date</span>
           <span>Staff</span>
@@ -480,8 +483,10 @@ function HistoryTab({
             );
           })
         )}
+        </div>
+        </div>
 
-        <div className="flex items-center justify-between px-6 py-4 border-t border-parang-divider">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-4 border-t border-parang-divider">
           <p className="text-sm text-parang-subtle font-mono">
             Showing {logs.length} of {total} sessions
           </p>

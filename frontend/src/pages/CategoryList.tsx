@@ -106,7 +106,7 @@ export default function CategoryListPage({ onNavigateTab }: CategoryListPageProp
   return (
     <>
 
-      <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
+      <main className="page-main flex-1 min-w-0 animate-fade-in-up">
         <TopBar
           breadcrumb={
             <>
@@ -117,9 +117,9 @@ export default function CategoryListPage({ onNavigateTab }: CategoryListPageProp
           onFilterSlot={setFilterSlot}
         />
 
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-3xl font-bold text-parang-text">Category List</h1>
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">Category List</h1>
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => setResetModalOpen(true)}
@@ -278,7 +278,7 @@ function InventoryCategoriesTab({
   return (
     <>
       <TopBarPortal slot={searchSlot}>
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white w-64">
+        <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
           <Search className="w-4 h-4 text-parang-subtle shrink-0" />
           <input
             type="text"
@@ -347,7 +347,7 @@ function InventoryCategoriesTab({
            wrapper, not the viewport, and the header would scroll away
            with the rows. */
         <div className={`bg-white rounded-lg border border-parang-outline/30 overflow-auto ${TABLE_MAX_H}`}>
-          <table className="w-full text-sm">
+          <table className="w-full text-sm min-w-[720px] lg:min-w-0">
             <thead className="sticky top-0 z-10">
               <tr className="bg-gray-50 text-left text-xs uppercase tracking-wide text-parang-subtle">
                 <th className="px-6 py-3 font-semibold bg-gray-50">Inventory Type</th>
@@ -526,7 +526,7 @@ function SimpleCategoriesTab({
   return (
     <>
       <TopBarPortal slot={searchSlot}>
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white w-64">
+        <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
           <Search className="w-4 h-4 text-parang-subtle shrink-0" />
           <input
             type="text"
@@ -597,7 +597,7 @@ function SimpleCategoriesTab({
         <p className="text-sm text-parang-subtle">No categories found.</p>
       ) : (
         <div className={`bg-white rounded-lg border border-parang-outline/30 overflow-auto ${TABLE_MAX_H}`}>
-          <table className="w-full text-sm">
+          <table className="w-full text-sm min-w-[720px] lg:min-w-0">
             <thead className="sticky top-0 z-10">
               <tr className="bg-gray-50 text-left text-xs uppercase tracking-wide text-parang-subtle">
                 <th className="px-6 py-3 font-semibold bg-gray-50">Category Name</th>

@@ -175,7 +175,7 @@ export default function SuppliersPage({ onNavigateTab }: SuppliersPageProps) {
   return (
     <>
 
-      <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
+      <main className="page-main flex-1 min-w-0 animate-fade-in-up">
         <PageHeader>
           <TopBar
             breadcrumb={
@@ -184,7 +184,7 @@ export default function SuppliersPage({ onNavigateTab }: SuppliersPageProps) {
               </>
             }
             search={
-              <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white w-64">
+              <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
                 <Search className="w-4 h-4 text-parang-subtle shrink-0" />
                 <input
                   type="text"
@@ -226,9 +226,9 @@ export default function SuppliersPage({ onNavigateTab }: SuppliersPageProps) {
             }
           />
 
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-3xl font-bold text-parang-text">Suppliers</h1>
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">Suppliers</h1>
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => setResetModalOpen(true)}

@@ -38,10 +38,10 @@ export default function SalesRowDetailModal({
   onMapProduct,
 }: SalesRowDetailModalProps) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 animate-fade-in">
-      <div className="max-h-[90vh] w-full max-w-2xl animate-scale-in overflow-y-auto rounded-lg bg-white shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4 animate-fade-in">
+      <div className="max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] w-full max-w-2xl animate-scale-in overflow-y-auto rounded-lg bg-white shadow-xl">
         {/* Header */}
-        <div className="sticky top-0 flex items-start justify-between gap-4 border-b border-parang-divider bg-white px-6 py-4">
+        <div className="sticky top-0 flex items-start justify-between gap-4 border-b border-parang-divider bg-white px-4 sm:px-6 py-4">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-parang-text">{row.productName}</h2>
           </div>
@@ -55,7 +55,7 @@ export default function SalesRowDetailModal({
           </button>
         </div>
 
-        <div className="px-6 py-5">
+        <div className="px-4 sm:px-6 py-5">
           <div className="mb-6 flex flex-wrap items-center gap-2">
             <CapsuleBadge
               text={row.productMatched ? "Matched Product" : "Unmatched Product"}

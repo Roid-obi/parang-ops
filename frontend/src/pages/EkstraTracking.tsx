@@ -257,7 +257,7 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
 
   return (
     <>
-      <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
+      <main className="page-main flex-1 min-w-0 animate-fade-in-up">
         <TopBar
           breadcrumb={
             <>
@@ -266,7 +266,7 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
           }
           search={
             detail && (
-              <div className="flex items-center gap-2 px-3 py-2 rounded-md border border-parang-outline bg-white w-64">
+              <div className="flex items-center gap-2 px-3 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
                 <Search className="w-4 h-4 text-parang-subtle" />
                 <input
                   type="text"
@@ -279,15 +279,15 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
             )
           }
         />
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div>
-            <h1 className="text-3xl font-bold text-parang-text">Ekstra Tracking</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">Ekstra Tracking</h1>
             <p className="text-sm text-parang-subtle mt-1">
               Additional options picked at the till — serving (Ice/Hot), beans, flavour — and the
               ingredients they used.
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="relative" ref={periodPickerRef}>
               <button
                 onClick={() => setPeriodPickerOpen((v) => !v)}
@@ -349,7 +349,7 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
         ) : (
           <>
             {/* KPI Row */}
-            <div className="grid grid-cols-4 gap-4 mb-6">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
               <KpiCard icon={<ListPlus className="w-3.5 h-3.5" />} label="Options Picked">
                 <p className="text-xl font-bold text-parang-text">{metrics.totalQty.toLocaleString("id-ID")}×</p>
                 <p className="text-[11px] text-parang-subtle mt-1">across {groups.length} Ekstra groups</p>
@@ -376,7 +376,7 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
               </KpiCard>
             </div>
 
-            <div className="grid grid-cols-[2fr_1fr] gap-4 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-4 items-start">
               {/* Ekstra groups — one card per group, like Majoo's list */}
               <div className="space-y-4">
                 {groups.length === 0 && (
@@ -401,7 +401,8 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
                       </div>
                     </div>
 
-                    <table className="w-full table-fixed text-sm">
+                    <div className="overflow-x-auto">
+                    <table className="w-full table-fixed text-sm min-w-[720px] lg:min-w-0">
                       <thead>
                         <tr className="bg-info-container/40 text-[11px] font-semibold uppercase tracking-wide text-parang-subtle text-left">
                           <th className="px-5 py-2 w-[24%]">Sub Ekstra</th>
@@ -526,12 +527,13 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
                         })}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 ))}
               </div>
 
               {/* Combined ingredient usage across every mapped option */}
-              <div className="space-y-4 sticky top-6">
+              <div className="space-y-4 lg:sticky lg:top-6">
                 <div className="bg-white rounded-lg border border-parang-outline/30 shadow-sm p-4">
                   <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-parang-subtle mb-1">
                     <FlaskConical className="w-3.5 h-3.5" />

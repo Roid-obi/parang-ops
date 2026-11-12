@@ -195,7 +195,7 @@ export default function IngredientMovementReportPage({
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
+    <main className="page-main flex-1 min-w-0 animate-fade-in-up">
       <PageHeader>
         <TopBar
           breadcrumb={
@@ -204,7 +204,7 @@ export default function IngredientMovementReportPage({
             </>
           }
           search={
-            <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white w-64">
+            <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
               <Search className="w-4 h-4 text-parang-subtle shrink-0" />
               <input
                 type="text"
@@ -217,8 +217,8 @@ export default function IngredientMovementReportPage({
           }
         />
 
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-3xl font-bold text-parang-text">Ingredient Movement Report</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">Ingredient Movement Report</h1>
           <ExportMenu onExportExcel={handleExportExcel} onExportPdf={handleExportPdf} disabled={!summary} />
         </div>
       </PageHeader>
@@ -314,7 +314,8 @@ export default function IngredientMovementReportPage({
         <p className="text-sm text-parang-subtle">No records match the current search or filters.</p>
       ) : (
         <div className="bg-white border border-parang-outline rounded-lg overflow-hidden">
-          <table className="w-full text-left border-collapse">
+          <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[720px] lg:min-w-0">
             <thead>
               <tr className="bg-gray-50 border-b border-parang-outline">
                 <th className="px-5 py-3 text-xs font-semibold text-parang-subtle uppercase">Date</th>
@@ -356,8 +357,9 @@ export default function IngredientMovementReportPage({
               ))}
             </tbody>
           </table>
+          </div>
 
-          <div className="flex items-center justify-between px-5 py-3 border-t border-parang-outline text-sm text-parang-subtle">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 border-t border-parang-outline text-sm text-parang-subtle">
             <span>
               Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
             </span>

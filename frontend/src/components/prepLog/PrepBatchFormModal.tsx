@@ -87,9 +87,9 @@ export default function PrepBatchFormModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[60] p-4 animate-fade-in">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-md animate-scale-in max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[60] p-3 sm:p-4 animate-fade-in">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-md animate-scale-in max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider">
           <div>
             <h2 className="text-lg font-semibold text-parang-text">
               {editing ? `Edit Batch ${nextNumber}` : `New Batch ${nextNumber}`}
@@ -108,8 +108,8 @@ export default function PrepBatchFormModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="px-6 py-5 space-y-5">
-          <div className="grid grid-cols-2 gap-4">
+        <form onSubmit={handleSubmit} className="px-4 sm:px-6 py-5 space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="block">
               <span className="block text-sm font-medium text-parang-text mb-1.5">
                 Start Date <span className="text-status-low">*</span>

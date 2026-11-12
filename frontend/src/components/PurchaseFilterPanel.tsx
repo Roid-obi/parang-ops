@@ -57,7 +57,7 @@ export default function PurchaseFilterPanel({
   }
 
   return (
-    <div className="absolute right-0 top-full mt-2 w-[380px] bg-white rounded-lg border border-parang-outline/40 shadow-xl z-20 p-5 max-h-[70vh] overflow-y-auto">
+    <div className="absolute right-0 top-full mt-2 w-[calc(100vw-2rem)] sm:w-[380px] bg-white rounded-lg border border-parang-outline/40 shadow-xl z-20 p-5 max-h-[70vh] overflow-y-auto">
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-semibold text-parang-text">Filters</h3>
         <button

@@ -207,9 +207,9 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 animate-fade-in">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl animate-scale-in max-h-[90vh] overflow-y-auto">
-        <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 bg-white border-b border-parang-divider">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/40 animate-fade-in">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl animate-scale-in max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto">
+        <div className="sticky top-0 z-10 flex items-center justify-between px-4 sm:px-6 py-4 bg-white border-b border-parang-divider">
           <div>
             <h2 className="text-lg font-semibold text-parang-text">
               {isEditMode ? "Edit Prep Item" : "Add Prep Items"}
@@ -228,7 +228,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="px-6 py-5 space-y-5">
+        <form onSubmit={handleSubmit} className="px-4 sm:px-6 py-5 space-y-5">
           <Field label="Prep Category" required hint="From Master Data › Category List › Prep Categories.">
             <Combobox
               options={categories.map((c) => ({ value: c.id, label: c.name }))}
@@ -480,7 +480,7 @@ export default function NewPrepItemModal({ onClose, onSaved, prepItem }: NewPrep
           </div>
 
           {/* Output Total & Status */}
-          <div className="grid grid-cols-2 gap-4 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
             <Field
               label="Output Qty & Unit"
               hint={

@@ -47,9 +47,9 @@ export default function StockStatusModal({ onClose }: StockStatusModalProps) {
   }, []);
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl animate-scale-in max-h-[85vh] overflow-hidden flex flex-col">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider">
           <div className="flex items-center gap-3">
             <ClipboardList className="w-5 h-5 text-parang-text" />
             <h2 className="text-lg font-bold text-parang-text">Stock Status Overview</h2>
@@ -68,9 +68,9 @@ export default function StockStatusModal({ onClose }: StockStatusModalProps) {
              full content height, the inner `flex-1 overflow-y-auto`
              never gets a definite height to scroll within, and the rows
              below the fold were simply clipped by the modal. */
-          <div className="grid grid-cols-2 flex-1 min-h-0 overflow-hidden">
+          <div className="grid grid-cols-1 grid-rows-2 sm:grid-cols-2 sm:grid-rows-1 flex-1 min-h-0 overflow-hidden">
             {/* Available Stocks */}
-            <div className="flex flex-col min-h-0 border-r border-parang-divider">
+            <div className="flex flex-col min-h-0 border-b sm:border-b-0 sm:border-r border-parang-divider">
               <div className="flex items-center justify-between px-5 py-3 bg-info-container/40">
                 <span className="flex items-center gap-2 text-sm font-semibold text-parang-text">
                   <span className="w-2 h-2 rounded-full bg-status-instock" />

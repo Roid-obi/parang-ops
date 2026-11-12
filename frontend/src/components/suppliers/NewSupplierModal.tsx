@@ -93,9 +93,9 @@ export default function NewSupplierModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl animate-scale-in max-h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider shrink-0">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl animate-scale-in max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] flex flex-col">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider shrink-0">
           <h2 className="text-xl font-bold text-parang-text">
             {isEditMode ? "Edit Supplier" : "Add New Supplier"}
           </h2>
@@ -110,7 +110,7 @@ export default function NewSupplierModal({
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-          <div className="px-6 py-5 space-y-5 overflow-y-auto flex-1">
+          <div className="px-4 sm:px-6 py-5 space-y-5 overflow-y-auto flex-1">
             <Field label="Supplier Name" required>
               <input
                 type="text"
@@ -121,7 +121,7 @@ export default function NewSupplierModal({
               />
             </Field>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Contact Person">
                 <input
                   type="text"
@@ -198,7 +198,7 @@ export default function NewSupplierModal({
             )}
           </div>
 
-          <div className="flex justify-end gap-3 px-6 py-4 border-t border-parang-divider shrink-0">
+          <div className="flex justify-end gap-3 px-4 sm:px-6 py-4 border-t border-parang-divider shrink-0">
             <button
               type="button"
               onClick={onClose}

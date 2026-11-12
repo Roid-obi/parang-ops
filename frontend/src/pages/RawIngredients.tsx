@@ -215,7 +215,7 @@ export default function RawIngredientsPage({
         return (
           <>
 
-            <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
+            <main className="page-main flex-1 min-w-0 animate-fade-in-up">
               {tab === "stock-list" && (
                 <StockListTab tab={tab} onSwitchTab={switchTab} onOpenStatus={() => setStatusModalOpen(true)} />
               )}
@@ -367,7 +367,7 @@ export default function RawIngredientsPage({
                   </>
                 }
                 search={
-                  <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white w-64">
+                  <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
                     <Search className="w-4 h-4 text-parang-subtle" />
                     <input
                       type="text"
@@ -410,9 +410,9 @@ export default function RawIngredientsPage({
                   components as before, just relocated out of the old Month/
                   Year-filter-adjacent row and the old Summary-cards-adjacent
                   row into here. */}
-              <div className="flex items-center justify-between mb-6">
-                <h1 className="text-3xl font-bold text-parang-text">Stock List</h1>
-                <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+                <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">Stock List</h1>
+                <div className="flex flex-wrap items-center gap-3">
                   <button
                     onClick={() => setResetModalOpen(true)}
                     className="flex items-center gap-2 px-4 py-2 rounded-md bg-status-error text-white text-sm font-medium hover:bg-red-800"
@@ -466,7 +466,8 @@ export default function RawIngredientsPage({
                horizontal scroll. Fixed layout also makes `truncate` on
                a <td> actually take effect. Widths sum to 100%. */
             <div className="bg-white rounded-lg border border-parang-outline/30 overflow-hidden">
-              <table className="w-full table-fixed text-sm">
+              <div className="overflow-x-auto">
+              <table className="w-full table-fixed text-sm min-w-[720px] lg:min-w-0">
                 <thead>
                   <tr className="bg-gray-50 text-left text-xs uppercase tracking-wide text-parang-subtle">
                     <th className="px-3.5 py-2 font-semibold w-[11%]">Inventory Type</th>
@@ -573,6 +574,7 @@ export default function RawIngredientsPage({
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
@@ -711,7 +713,7 @@ export default function RawIngredientsPage({
                 </>
               }
               search={
-                <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white w-64">
+                <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
                   <Search className="w-4 h-4 text-parang-subtle" />
                   <input
                     type="text"
@@ -755,9 +757,9 @@ export default function RawIngredientsPage({
                 stock list" action rather than a second one — Stock Purchase
                 is a view over the exact same RawIngredient/Purchase data
                 Stock List's Reset already wipes, not a separate domain. */}
-            <div className="flex items-center justify-between mb-6">
-              <h1 className="text-3xl font-bold text-parang-text">Stock Purchase</h1>
-              <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+              <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">Stock Purchase</h1>
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   onClick={() => setResetModalOpen(true)}
                   className="flex items-center gap-2 px-4 py-2 rounded-md bg-status-error text-white text-sm font-medium hover:bg-red-800"
@@ -936,7 +938,7 @@ export default function RawIngredientsPage({
               </>
             }
             search={
-              <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white w-64">
+              <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
                 <Search className="w-4 h-4 text-parang-subtle" />
                 <input
                   type="text"
@@ -956,9 +958,9 @@ export default function RawIngredientsPage({
               and Stock Purchase already use — Stock Status used to sit in
               its own right-aligned row underneath, which read as a second,
               unrelated toolbar. */}
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-3xl font-bold text-parang-text">Repacked Stock</h1>
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">Repacked Stock</h1>
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 onClick={onOpenStatus}
                 className="flex items-center gap-2 px-4 py-2 rounded-md border border-parang-outline bg-white text-sm font-medium text-parang-text hover:bg-gray-50"

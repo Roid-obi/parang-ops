@@ -277,7 +277,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
   return (
     <>
 
-      <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
+      <main className="page-main flex-1 min-w-0 animate-fade-in-up">
         <TopBar
           breadcrumb={
             <>
@@ -286,7 +286,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
           }
           search={
             detail && (
-              <div className="flex items-center gap-2 px-3 py-2 rounded-md border border-parang-outline bg-white w-64">
+              <div className="flex items-center gap-2 px-3 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
                 <Search className="w-4 h-4 text-parang-subtle" />
                 <input
                   type="text"
@@ -299,9 +299,9 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
             )
           }
         />
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-3xl font-bold text-parang-text">Sales Log</h1>
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">Sales Log</h1>
+          <div className="flex flex-wrap items-center gap-3">
             {/* Period filter — a button, not a daily/weekly toggle,
                 since data only ever arrives one imported period at a
                 time. */}
@@ -366,7 +366,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
         ) : (
           <>
             {/* KPI Row */}
-            <div className="grid grid-cols-4 gap-4 mb-6">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
               <div className="bg-white rounded-lg border border-parang-outline/30 shadow-sm p-4">
                 <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-parang-subtle mb-2">
                   <Wallet className="w-3.5 h-3.5" />
@@ -420,7 +420,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
             </div>
 
             {/* Chart + Refunds panel */}
-            <div className="grid grid-cols-[2fr_1fr] gap-4 mb-6">
+            <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-4 mb-6">
               <div className="bg-white rounded-lg border border-parang-outline/30 shadow-sm p-4">
                 <p className="text-xs font-semibold uppercase tracking-wide text-parang-subtle mb-1">
                   Total Sales by Imported Period
@@ -487,7 +487,8 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
                   browser's auto layout size them to their widest cell and
                   push the whole page into a horizontal scroll. */}
               <div>
-                <table className="w-full table-fixed text-sm">
+                <div className="overflow-x-auto">
+                <table className="w-full table-fixed text-sm min-w-[900px] lg:min-w-0">
                   <thead>
                     <tr className="bg-info-container/40 text-[11px] font-semibold uppercase tracking-wide text-parang-subtle text-left">
                       <th className="px-3.5 py-2 w-[22%]">Produk</th>
@@ -572,13 +573,14 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
                     ))}
                   </tbody>
                 </table>
+                </div>
                 {filteredRows.length === 0 && (
                   <p className="text-sm text-parang-subtle px-6 py-6">No products match "{search}".</p>
                 )}
               </div>
 
               {filteredRows.length > 0 && (
-                <div className="flex items-center justify-between px-6 py-4 border-t border-parang-divider">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-4 border-t border-parang-divider">
                   <p className="text-sm text-parang-subtle font-mono">
                     Showing {pagedRows.length} of {filteredRows.length} products
                   </p>

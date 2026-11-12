@@ -240,9 +240,9 @@ export default function NewRepackedItemModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 animate-fade-in">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-xl animate-scale-in max-h-[90vh] overflow-y-auto">
-        <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 bg-white border-b border-parang-divider">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/40 animate-fade-in">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-xl animate-scale-in max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto">
+        <div className="sticky top-0 z-10 flex items-center justify-between px-4 sm:px-6 py-4 bg-white border-b border-parang-divider">
           <h2 className="text-lg font-semibold text-parang-text">
             {isEditMode ? "Edit Repacked Item" : "Add Repacked Items"}
           </h2>
@@ -256,7 +256,7 @@ export default function NewRepackedItemModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+        <form onSubmit={handleSubmit} className="px-4 sm:px-6 py-5 space-y-4">
           <Field label="Repacked Item Name" required>
             <input
               type="text"
@@ -367,7 +367,7 @@ export default function NewRepackedItemModal({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Inventory Type" hint="From the source items — not editable here.">
               <input
                 type="text"
@@ -388,7 +388,7 @@ export default function NewRepackedItemModal({
             </Field>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {isManualPackSize ? (
               <Field
                 label="Pack Size"

@@ -158,7 +158,7 @@ export default function PrepItemsPage({ onNavigateTab }: PrepItemsPageProps) {
   return (
     <>
 
-      <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
+      <main className="page-main flex-1 min-w-0 animate-fade-in-up">
         <PageHeader>
           <TopBar
             breadcrumb={
@@ -167,7 +167,7 @@ export default function PrepItemsPage({ onNavigateTab }: PrepItemsPageProps) {
               </>
             }
             search={
-              <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white w-64">
+              <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
                 <Search className="w-4 h-4 text-parang-subtle shrink-0" />
                 <input
                   type="text"
@@ -217,9 +217,9 @@ export default function PrepItemsPage({ onNavigateTab }: PrepItemsPageProps) {
             }
           />
 
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-3xl font-bold text-parang-text">Preparation Items</h1>
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">Preparation Items</h1>
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => setResetModalOpen(true)}
@@ -252,7 +252,8 @@ export default function PrepItemsPage({ onNavigateTab }: PrepItemsPageProps) {
           </p>
         ) : (
           <div className="bg-white rounded-lg border border-parang-outline/30 overflow-hidden overflow-x-auto">
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[720px] lg:min-w-0">
               <thead>
                 <tr className="bg-gray-50 text-left text-xs uppercase tracking-wide text-parang-subtle">
                   <th className="px-6 py-3 font-semibold">Prep Category</th>
@@ -321,6 +322,7 @@ export default function PrepItemsPage({ onNavigateTab }: PrepItemsPageProps) {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
@@ -376,7 +378,7 @@ function FilterPanel({
   const [draft, setDraft] = useState(initialFilters);
 
   return (
-    <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-lg border border-parang-outline/40 shadow-xl z-20 p-5">
+    <div className="absolute right-0 top-full mt-2 w-[calc(100vw-2rem)] sm:w-80 max-h-[70vh] overflow-y-auto bg-white rounded-lg border border-parang-outline/40 shadow-xl z-20 p-5">
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-semibold text-parang-text">Filters</h3>
         <button

@@ -208,7 +208,7 @@ export default function CleanUpLogPage({ onNavigateTab }: CleanUpLogPageProps) {
   return (
     <>
 
-      <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
+      <main className="page-main flex-1 min-w-0 animate-fade-in-up">
         <TopBar
           breadcrumb={
             <>
@@ -216,8 +216,8 @@ export default function CleanUpLogPage({ onNavigateTab }: CleanUpLogPageProps) {
             </>
           }
         />
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-3xl font-bold text-parang-text">Clean-up Log</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">Clean-up Log</h1>
           <div className="flex items-center gap-3 relative" ref={datePickerRef}>
             <button
               onClick={() => setDatePickerOpen((v) => !v)}

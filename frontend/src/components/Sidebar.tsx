@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { pathForTab } from "../utils/tabRoutes";
+import { BREAKPOINTS, useMediaQuery } from "../hooks/useMediaQuery";
 import {
   LayoutGrid,
   FileText,
@@ -24,6 +25,8 @@ import {
   FileBarChart2,
   History,
   ListPlus,
+  Menu,
+  X,
 } from "lucide-react";
 import { DatabaseTab } from "../types/navigation";
 import { useAuth } from "../context/AuthContext";
@@ -123,15 +126,14 @@ const ALL_LEAVES: Leaf[] = [
  * Collapse state persists in localStorage (design_system.md's
  * "browser storage or a user-preference field" — this app has no user
  * accounts to hang a preference field off of, so browser storage it
- * is). Auto-collapse-below-a-breakpoint was left as manual-toggle-only
- * for now (design_system.md §4.6's open decision) — simpler and more
- * predictable than a viewport-triggered collapse, and easy to layer
- * on later if a specific tablet breakpoint turns out to need it.
+ * is). That preference only applies from lg up: tablets (md–lg) always
+ * get the icon rail, and phones (< md) get an off-canvas drawer opened
+ * from a small top bar this component also renders.
  */
 export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
   const { lock } = useAuth();
   const [logoFailed, setLogoFailed] = useState(false);
-  const [collapsed, setCollapsed] = useState(() => {
+  const [userCollapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(COLLAPSE_STORAGE_KEY) === "true";
     } catch {
@@ -141,18 +143,84 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(COLLAPSE_STORAGE_KEY, String(collapsed));
+      localStorage.setItem(COLLAPSE_STORAGE_KEY, String(userCollapsed));
     } catch {
       // Private browsing / storage disabled — collapse state just
       // won't persist across reloads, not worth failing over.
     }
-  }, [collapsed]);
+  }, [userCollapsed]);
+
+  // Responsive shell:
+  //   < md  (phone)  — hidden off-canvas drawer, opened from the mobile
+  //                    top bar's hamburger; always the expanded tree.
+  //   md–lg (tablet) — forced icon rail, no toggle (no room for 216px).
+  //   ≥ lg  (desktop)— unchanged: the user's own collapse preference.
+  const isMd = useMediaQuery(BREAKPOINTS.md);
+  const isLg = useMediaQuery(BREAKPOINTS.lg);
+  const collapsed = isMd && (!isLg || userCollapsed);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const drawerOpen = mobileOpen && !isMd;
+
+  const go = (key: DatabaseTab) => {
+    setMobileOpen(false);
+    onNavigate?.(key);
+  };
+
+  // Rotating/resizing up to tablet width closes the drawer for good.
+  useEffect(() => {
+    if (isMd) setMobileOpen(false);
+  }, [isMd]);
+
+  // While the drawer is open: Escape closes it, the page behind it
+  // doesn't scroll.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [drawerOpen]);
+
+  const activeLabel = ALL_LEAVES.find((l) => l.key === activePage)?.label ?? "Parang Ops";
 
   return (
+    <>
+      {/* Phone-only top bar: hamburger + current page name. */}
+      <header className="md:hidden sticky top-0 z-40 flex h-14 items-center gap-3 border-b border-parang-divider bg-white px-4">
+        <button
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          className="-ml-1.5 p-1.5 rounded-md text-parang-neutral hover:bg-gray-100"
+          aria-label="Open menu"
+          aria-expanded={drawerOpen}
+        >
+          <Menu className="w-5 h-5" />
+        </button>
+        <p className="min-w-0 truncate font-semibold text-parang-text">{activeLabel}</p>
+      </header>
+
+      {/* Phone-only backdrop behind the open drawer. */}
+      <div
+        className={`md:hidden fixed inset-0 z-[65] bg-black/40 transition-opacity duration-200 ${
+          drawerOpen ? "opacity-100" : "opacity-0 pointer-events-none"
+        }`}
+        onClick={() => setMobileOpen(false)}
+        aria-hidden="true"
+      />
+
     <aside
-      className={`shrink-0 bg-parang-sidebar text-parang-text flex flex-col h-screen sticky top-0 border-r border-parang-divider transition-[width] duration-200 ease-in-out overflow-hidden ${
-        collapsed ? "w-16" : "w-[216px]"
-      }`}
+      className={`shrink-0 bg-parang-sidebar text-parang-text flex flex-col border-r border-parang-divider overflow-hidden
+        fixed inset-y-0 left-0 z-[70] h-[100dvh] w-[260px] max-w-[85vw] transition-[width,transform] duration-200 ease-in-out
+        md:sticky md:top-0 md:z-auto md:h-screen md:max-w-none md:translate-x-0 ${
+        drawerOpen ? "translate-x-0 shadow-xl" : "-translate-x-full"
+      } ${collapsed ? "md:w-16" : "md:w-[216px]"}`}
+      aria-hidden={!isMd && !drawerOpen ? true : undefined}
     >
       {/* Brand + collapse toggle */}
       <div className={`pt-6 pb-5 flex items-center ${collapsed ? "px-3 justify-center" : "px-5 justify-between"}`}>
@@ -175,15 +243,26 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setCollapsed((v) => !v)}
-          className="p-1.5 rounded-md text-parang-subtle hover:text-parang-text hover:bg-gray-100 shrink-0"
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        >
-          {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
-        </button>
+        {!isMd ? (
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            className="p-1.5 rounded-md text-parang-subtle hover:text-parang-text hover:bg-gray-100 shrink-0"
+            aria-label="Close menu"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        ) : isLg ? (
+          <button
+            type="button"
+            onClick={() => setCollapsed((v) => !v)}
+            className="p-1.5 rounded-md text-parang-subtle hover:text-parang-text hover:bg-gray-100 shrink-0"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          </button>
+        ) : null}
       </div>
 
       {collapsed ? (
@@ -196,7 +275,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               label={leaf.label}
               active={activePage === leaf.key}
               href={pathForTab(leaf.key)}
-              onClick={() => onNavigate?.(leaf.key)}
+              onClick={() => go(leaf.key)}
             />
           ))}
         </nav>
@@ -211,7 +290,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               label={leaf.label}
               active={activePage === leaf.key}
               href={pathForTab(leaf.key)}
-              onClick={() => onNavigate?.(leaf.key)}
+              onClick={() => go(leaf.key)}
             />
           ))}
 
@@ -224,7 +303,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               label={leaf.label}
               active={activePage === leaf.key}
               href={pathForTab(leaf.key)}
-              onClick={() => onNavigate?.(leaf.key)}
+              onClick={() => go(leaf.key)}
             />
           ))}
           {MASTER_DATA_TAIL_LEAVES.map((leaf) => (
@@ -234,7 +313,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               label={leaf.label}
               active={activePage === leaf.key}
               href={pathForTab(leaf.key)}
-              onClick={() => onNavigate?.(leaf.key)}
+              onClick={() => go(leaf.key)}
             />
           ))}
 
@@ -247,7 +326,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               label={leaf.label}
               active={activePage === leaf.key}
               href={pathForTab(leaf.key)}
-              onClick={() => onNavigate?.(leaf.key)}
+              onClick={() => go(leaf.key)}
             />
           ))}
 
@@ -260,7 +339,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               label={leaf.label}
               active={activePage === leaf.key}
               href={pathForTab(leaf.key)}
-              onClick={() => onNavigate?.(leaf.key)}
+              onClick={() => go(leaf.key)}
             />
           ))}
 
@@ -273,7 +352,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               label={leaf.label}
               active={activePage === leaf.key}
               href={pathForTab(leaf.key)}
-              onClick={() => onNavigate?.(leaf.key)}
+              onClick={() => go(leaf.key)}
             />
           ))}
         </nav>
@@ -288,6 +367,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
         )}
       </div>
     </aside>
+    </>
   );
 }
 

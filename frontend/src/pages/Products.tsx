@@ -168,7 +168,7 @@ export default function ProductsPage({ onNavigateTab }: ProductsPageProps) {
   return (
     <>
 
-      <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
+      <main className="page-main flex-1 min-w-0 animate-fade-in-up">
         {/* Top bar */}
         <PageHeader>
           <TopBar
@@ -178,7 +178,7 @@ export default function ProductsPage({ onNavigateTab }: ProductsPageProps) {
               </>
             }
             search={
-              <div className="flex items-center gap-2 px-4 py-2.5 rounded-md border border-parang-outline bg-white w-64">
+              <div className="flex items-center gap-2 px-4 py-2.5 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
                 <Search className="w-4 h-4 text-parang-subtle" />
                 <input
                   type="text"
@@ -258,9 +258,9 @@ export default function ProductsPage({ onNavigateTab }: ProductsPageProps) {
           />
 
           {/* Header */}
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-3xl font-bold text-parang-text">Products</h1>
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">Products</h1>
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => setResetModalOpen(true)}
@@ -281,7 +281,7 @@ export default function ProductsPage({ onNavigateTab }: ProductsPageProps) {
           </div>
 
           {/* Summary cards */}
-          <div className="grid grid-cols-4 gap-4 mb-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             <SummaryCard
               icon={<Utensils className="w-4 h-4" />}
               label="Total Menu"

@@ -127,12 +127,12 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
   return (
     <>
 
-      <main className="flex-1 min-w-0 px-10 py-8 animate-fade-in-up">
+      <main className="page-main flex-1 min-w-0 animate-fade-in-up">
         <PageHeader>
           <TopBar
             breadcrumb={<>Main <span className="mx-1">›</span> Inventory</>}
             search={
-              <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white w-64">
+              <div className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-parang-outline bg-white min-w-0 flex-1 sm:flex-none sm:w-64">
                 <Search className="w-4 h-4 text-parang-subtle shrink-0" />
                 <input
                   type="text"
@@ -145,9 +145,9 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
             }
           />
 
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-3xl font-bold text-parang-text">{title}</h1>
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">{title}</h1>
+            <div className="flex flex-wrap items-center gap-3">
               <ExportMenu 
                 onExportExcel={() => exportToExcel(category.toLowerCase(), title, EXPORT_COLUMNS, visible.map(toExportRow))} 
                 onExportPdf={() => exportToPdf(category.toLowerCase(), `${title} — Export`, EXPORT_COLUMNS, visible.map(toExportRow))} 
@@ -186,7 +186,8 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
           <p className="text-sm text-parang-subtle">No records match the current search or filters.</p>
         ) : (
           <div className="bg-white border border-parang-outline rounded-lg overflow-hidden">
-            <table className="w-full text-left border-collapse">
+            <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[720px] lg:min-w-0">
               <thead>
                 <tr className="bg-gray-50 border-b border-parang-outline">
                   <th className="px-5 py-3 text-xs font-semibold text-parang-subtle uppercase">Date</th>
@@ -237,6 +238,7 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
                 })}
               </tbody>
             </table>
+            </div>
           </div>
         )}
       </main>

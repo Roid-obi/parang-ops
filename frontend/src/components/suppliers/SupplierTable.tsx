@@ -18,7 +18,8 @@ interface SupplierTableProps {
 export default function SupplierTable({ suppliers, onRowClick, onEdit, onDelete }: SupplierTableProps) {
   return (
     <div className="bg-white rounded-lg border border-parang-outline/30 overflow-hidden overflow-x-auto">
-      <table className="w-full text-sm">
+      <div className="overflow-x-auto">
+      <table className="w-full text-sm min-w-[720px] lg:min-w-0">
         <thead>
           <tr className="bg-gray-50 text-left text-xs uppercase tracking-wide text-parang-subtle">
             <th className="px-6 py-3 font-semibold">Supplier Name</th>
@@ -73,6 +74,7 @@ export default function SupplierTable({ suppliers, onRowClick, onEdit, onDelete 
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

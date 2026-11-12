@@ -76,9 +76,9 @@ export default function CheckInOutModal({ mode, onClose, onDone }: CheckInOutMod
   const title = mode === "check-in" ? "Confirm Check In" : "Confirm Check Out";
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-md animate-scale-in">
-        <div className="flex items-start justify-between px-6 py-5 border-b border-parang-divider">
+        <div className="flex items-start justify-between px-4 sm:px-6 py-5 border-b border-parang-divider">
           <div className="flex items-start gap-3">
             <span className="w-9 h-9 rounded-full bg-info-container flex items-center justify-center shrink-0">
               <ShieldCheck className="w-4 h-4 text-parang-text" />
@@ -98,7 +98,7 @@ export default function CheckInOutModal({ mode, onClose, onDone }: CheckInOutMod
           </button>
         </div>
 
-        <div className="px-6 py-5 space-y-5">
+        <div className="px-4 sm:px-6 py-5 space-y-5">
           <div>
             <span className="block text-xs font-semibold uppercase tracking-wide text-parang-subtle mb-1.5">
               Select Staff Member
@@ -162,7 +162,7 @@ export default function CheckInOutModal({ mode, onClose, onDone }: CheckInOutMod
           )}
         </div>
 
-        <div className="flex justify-end gap-3 px-6 py-4 border-t border-parang-divider bg-gray-50 rounded-b-xl">
+        <div className="flex justify-end gap-3 px-4 sm:px-6 py-4 border-t border-parang-divider bg-gray-50 rounded-b-xl">
           <button
             type="button"
             onClick={onClose}

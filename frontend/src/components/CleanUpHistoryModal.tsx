@@ -33,9 +33,9 @@ export default function CleanUpHistoryModal({ onClose, onSelectDate }: CleanUpHi
   }, []);
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 animate-fade-in">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-md animate-scale-in max-h-[80vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-parang-divider sticky top-0 bg-white">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider sticky top-0 bg-white">
           <div>
             <h2 className="text-lg font-semibold text-parang-text">History</h2>
             <p className="text-xs text-parang-subtle">Last 14 days' completion rate</p>
@@ -50,7 +50,7 @@ export default function CleanUpHistoryModal({ onClose, onSelectDate }: CleanUpHi
           </button>
         </div>
 
-        <div className="px-6 py-4">
+        <div className="px-4 sm:px-6 py-4">
           {loading ? (
             <p className="text-sm text-parang-subtle py-6 text-center">Loading...</p>
           ) : (

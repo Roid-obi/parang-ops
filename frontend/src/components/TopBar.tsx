@@ -42,14 +42,16 @@ export default function TopBar({
   onFilterSlot,
 }: TopBarProps) {
   return (
-    <div className="flex items-center justify-between gap-3 mb-2">
-      <p className="text-xs tracking-wide text-parang-subtle uppercase font-mono shrink-0">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-2">
+      <p className="text-xs tracking-wide text-parang-subtle uppercase font-mono min-w-0 truncate">
         {breadcrumb}
       </p>
 
-      <div className="flex items-center gap-3 shrink-0">
+      {/* On phones this row drops under the breadcrumb at full width;
+          from sm up it sits on the right exactly as before. */}
+      <div className="flex w-full items-center gap-3 sm:w-auto sm:shrink-0">
         {search}
-        {onSearchSlot && <div ref={onSearchSlot} className="w-64 shrink-0" />}
+        {onSearchSlot && <div ref={onSearchSlot} className="min-w-0 flex-1 sm:w-64 sm:flex-none sm:shrink-0" />}
         {filter}
         {onFilterSlot && <div ref={onFilterSlot} className="relative shrink-0" />}
       </div>
