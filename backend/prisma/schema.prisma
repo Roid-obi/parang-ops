@@ -54,6 +54,8 @@ enum TransactionSource {
   MANUAL
   POS_WEBHOOK
   POS_MANUAL_SYNC
+  SALES_IMPORT // posted from a Majoo sales import row (Sales Log)
+  EXTRA_IMPORT // posted from a Majoo Sub Ekstra import row (Ekstra Tracking)
 }
 
 /// What kind of inventory-altering event this is. Only SALE carries
@@ -643,6 +645,14 @@ model Transaction {
   stockLowFlag      Boolean             @default(false) @map("stock_low_flag") // true if this transaction pushed any consumed ingredient into LOW_STOCK/EXPIRED
   createdAt         DateTime            @default(now()) @map("created_at")
 
+  /// Set when this sale was posted from an imported Majoo row — at most
+  /// one Transaction per row, so a row can never deduct stock twice.
+  /// Deleting the import reverses and removes these first.
+  salesImportRow        SalesImportRow?      @relation(fields: [salesImportRowId], references: [id], onDelete: SetNull)
+  salesImportRowId      String?              @unique @map("sales_import_row_id")
+  extraSalesImportRow   ExtraSalesImportRow? @relation(fields: [extraSalesImportRowId], references: [id], onDelete: SetNull)
+  extraSalesImportRowId String?              @unique @map("extra_sales_import_row_id")
+
   ingredients TransactionIngredient[]
 
   @@map("transactions")
@@ -1222,6 +1232,10 @@ model SalesImportRow {
   hppRefund           Int         @map("hpp_refund")
   grossProfitRp       Int         @map("gross_profit_rp")
 
+  /// The SALE this row was posted as (stock deducted); null = not yet,
+  /// e.g. its product name doesn't match a product yet.
+  transaction Transaction?
+
   @@map("sales_import_rows")
 }
 
@@ -1276,6 +1290,10 @@ model ExtraSalesImportRow {
   refundRp        Int              @map("refund_rp")
   hpp             Int
   hppRefund       Int              @map("hpp_refund")
+
+  /// The SALE this row was posted as (stock deducted); null = not yet,
+  /// e.g. its option isn't mapped to a product yet.
+  transaction Transaction?
 
   @@map("extra_sales_import_rows")
 }

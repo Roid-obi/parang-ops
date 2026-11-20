@@ -31,6 +31,8 @@ export interface ExtraSalesRow {
   productId: string | null;
   productName: string | null;
   mapped: boolean;
+  /** True once this row's quantity has been deducted from stock. */
+  stockPosted?: boolean;
   ingredients: ExtraRowIngredient[];
 }
 
@@ -56,6 +58,8 @@ export interface ExtraSalesImportSummary {
   importedBy: string | null;
   createdAt: string;
   rowCount: number;
+  /** Rows already deducted from stock (list endpoint only). */
+  postedCount?: number;
 }
 
 export interface ExtraSalesImportDetail extends ExtraSalesImportSummary {

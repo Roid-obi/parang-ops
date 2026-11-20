@@ -1,9 +1,52 @@
-import { Prisma, RawIngredientCostGroup, IngredientSourceType } from "@prisma/client";
-import { derivePrepStockHealth } from "./stockStatus";
+import { Prisma, RawIngredient, RawIngredientCostGroup, IngredientSourceType } from "@prisma/client";
+import { comparableLowStockThreshold, derivePrepStockHealth, deriveStockStatus } from "./stockStatus";
 import { unitCostOf, preparedUnitCostOf } from "./recipeCost";
 import { packedStockCosts, repackComposition } from "./costing";
 
 type TxClient = Prisma.TransactionClient;
+
+/**
+ * Moves a raw ingredient's stock AND its stock value together, the same
+ * way Prep Log and stock adjustments do. `unitCostOf` is
+ * hargaBeli / stok, so shrinking `stok` without shrinking `hargaBeli`
+ * would quietly inflate the unit cost of everything left on the shelf.
+ * Negative deltas consume, positive deltas give back (a reversal).
+ */
+async function moveRawStock(
+  tx: TxClient,
+  raw: RawIngredient,
+  quantityDelta: number,
+  costDelta: number
+): Promise<number> {
+  const newStok = Math.max(0, raw.stok + quantityDelta);
+  const newHargaBeli = Math.max(0, (raw.hargaBeli ?? 0) + costDelta);
+  const newStatus = deriveStockStatus(
+    newStok,
+    raw.tanggalExpired,
+    comparableLowStockThreshold(raw.lowStockThreshold, raw)
+  );
+  await tx.rawIngredient.update({
+    where: { id: raw.id },
+    data: { stok: newStok, hargaBeli: newHargaBeli, status: newStatus },
+  });
+  return newStok;
+}
+
+/** The nested `ingredients.create` payload for a Transaction — every
+ * pool's id included, so usage history can trace RAW and REPACKED rows
+ * too (and so a reversal knows what to give back). */
+export function transactionIngredientRows(breakdown: IngredientCostBreakdownRow[]) {
+  return breakdown.map((row) => ({
+    sourceType: row.sourceType,
+    packedStockId: row.packedStockId,
+    preparedIngredientId: row.preparedIngredientId,
+    rawIngredientId: row.rawIngredientId ?? null,
+    repackedItemId: row.repackedItemId ?? null,
+    costGroup: row.costGroup,
+    quantity: row.quantity,
+    costAtUse: row.costAtUse,
+  }));
+}
 
 export interface IngredientCostBreakdownRow {
   sourceType: IngredientSourceType;
@@ -83,12 +126,7 @@ export async function applyTransactionEffect(
       if (!raw) continue;
 
       const costAtUse = Math.round(unitCostOf(raw) * consumed);
-      const newStok = Math.max(0, raw.stok - consumed);
-
-      await tx.rawIngredient.update({
-        where: { id: raw.id },
-        data: { stok: newStok },
-      });
+      const newStok = await moveRawStock(tx, raw, -consumed, -costAtUse);
 
       if (newStok <= raw.lowStockThreshold) anyLow = true;
       totalCogs += costAtUse;
@@ -118,13 +156,9 @@ export async function applyTransactionEffect(
       for (const part of repackComposition(repacked)) {
         const raw = part.rawIngredient;
         const rawConsumed = part.quantity * consumed;
-        rawCost += unitCostOf(raw) * rawConsumed;
-        const newStok = Math.max(0, raw.stok - rawConsumed);
-
-        await tx.rawIngredient.update({
-          where: { id: raw.id },
-          data: { stok: newStok },
-        });
+        const partCost = unitCostOf(raw) * rawConsumed;
+        rawCost += partCost;
+        const newStok = await moveRawStock(tx, raw, -rawConsumed, -Math.round(partCost));
 
         if (newStok <= raw.lowStockThreshold) anyLow = true;
       }
@@ -208,4 +242,79 @@ export async function applyTransactionEffect(
   }
 
   return { stockLowFlag: anyLow, totalCogs, breakdown };
+}
+
+/**
+ * Undoes one Transaction's consumption from its own TransactionIngredient
+ * snapshot — used when an imported sales period is deleted. Quantities
+ * and costs come from the snapshot, not the menu's current recipe, so a
+ * recipe edited since the sale doesn't skew the give-back.
+ *
+ * One limit to know: consumption clamps stock at 0, so if a sale took
+ * more than was on hand, giving the full snapshot back leaves stock a
+ * little higher than before that sale. That only happens when stock was
+ * already wrong (sold more than the system knew existed).
+ */
+export async function reverseTransactionEffect(
+  tx: TxClient,
+  ingredients: {
+    sourceType: IngredientSourceType;
+    rawIngredientId: string | null;
+    repackedItemId: string | null;
+    packedStockId: string | null;
+    preparedIngredientId: string | null;
+    quantity: number;
+    costAtUse: number;
+  }[]
+): Promise<void> {
+  for (const ing of ingredients) {
+    if (ing.sourceType === "RAW" && ing.rawIngredientId) {
+      const raw = await tx.rawIngredient.findUnique({ where: { id: ing.rawIngredientId } });
+      if (raw) await moveRawStock(tx, raw, ing.quantity, ing.costAtUse);
+    } else if (ing.sourceType === "REPACKED" && ing.repackedItemId) {
+      const repacked = await tx.repackedItem.findUnique({
+        where: { id: ing.repackedItemId },
+        include: {
+          sourceIngredient: true,
+          ingredients: { orderBy: { position: "asc" }, include: { rawIngredient: true } },
+        },
+      });
+      if (!repacked) continue;
+      // The snapshot holds one cost for the whole pack; split it back
+      // across the blend's sources by each one's share of today's cost
+      // (or of quantity, if nothing has a cost yet).
+      const parts = repackComposition(repacked).map((part) => ({
+        raw: part.rawIngredient,
+        qty: part.quantity * ing.quantity,
+      }));
+      const costs = parts.map((p) => unitCostOf(p.raw) * p.qty);
+      const costTotal = costs.reduce((a, b) => a + b, 0);
+      const qtyTotal = parts.reduce((a, p) => a + p.qty, 0);
+      for (let i = 0; i < parts.length; i++) {
+        const share = costTotal > 0 ? costs[i] / costTotal : qtyTotal > 0 ? parts[i].qty / qtyTotal : 0;
+        await moveRawStock(tx, parts[i].raw, parts[i].qty, Math.round(ing.costAtUse * share));
+      }
+    } else if (ing.sourceType === "PACKED" && ing.packedStockId) {
+      const packed = await tx.packedStock.findUnique({ where: { id: ing.packedStockId } });
+      if (!packed || !packed.weightPerPack) continue;
+      await tx.packedStock.update({
+        where: { id: packed.id },
+        data: { stok: packed.stok + ing.quantity / packed.weightPerPack },
+      });
+    } else if (ing.sourceType === "PREPARED" && ing.preparedIngredientId) {
+      const prepared = await tx.preparedIngredient.findUnique({
+        where: { id: ing.preparedIngredientId },
+      });
+      if (!prepared) continue;
+      const newStok = prepared.stok + ing.quantity;
+      await tx.preparedIngredient.update({
+        where: { id: prepared.id },
+        data: {
+          stok: newStok,
+          totalCostBasis: prepared.totalCostBasis + ing.costAtUse,
+          status: derivePrepStockHealth(newStok, prepared.lowStockThreshold, prepared.tanggalExpired),
+        },
+      });
+    }
+  }
 }

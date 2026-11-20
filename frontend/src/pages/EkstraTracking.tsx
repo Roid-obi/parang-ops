@@ -16,9 +16,11 @@ import TopBar from "../components/TopBar";
 import ExportMenu from "../components/ExportMenu";
 import ImportExtraSalesModal from "../components/extraTracking/ImportExtraSalesModal";
 import MapExtraModal from "../components/extraTracking/MapExtraModal";
+import StockPostingBanner from "../components/StockPostingBanner";
 import { exportToExcel, exportToPdf, ExportColumn } from "../utils/exportTable";
 import {
   deleteExtraSalesImport,
+  postPendingExtraSales,
   fetchExtraSalesImportById,
   fetchExtraSalesImports,
 } from "../api/extraSales";
@@ -243,7 +245,7 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
   async function handleDeleteImport() {
     if (!detail) return;
     const confirmed = window.confirm(
-      `Delete the imported Ekstra data for ${formatPeriodLabel(detail.periodStart, detail.periodEnd)}? This can't be undone, and that period can be re-imported afterward. Option mappings are kept.`
+      `Delete the imported Ekstra data for ${formatPeriodLabel(detail.periodStart, detail.periodEnd)}? The stock its options deducted will be given back. This can't be undone, and that period can be re-imported afterward. Option mappings are kept.`
     );
     if (!confirmed) return;
     try {
@@ -348,6 +350,27 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
           <p className="text-sm text-parang-subtle">Loading period data...</p>
         ) : (
           <>
+            {(() => {
+              const sellable = detail.rows.filter((r) => r.quantity > 0);
+              const posted = sellable.filter((r) => r.stockPosted).length;
+              const ready = sellable.filter((r) => !r.stockPosted && r.mapped).length;
+              return (
+                <StockPostingBanner
+                  totalRows={sellable.length}
+                  postedRows={posted}
+                  readyRows={ready}
+                  unlinkedRows={sellable.length - posted - ready}
+                  linkHint="mapped to a product"
+                  onPostPending={async () => {
+                    const result = await postPendingExtraSales();
+                    loadDetail();
+                    loadImports();
+                    return result;
+                  }}
+                />
+              );
+            })()}
+
             {/* KPI Row */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
               <KpiCard icon={<ListPlus className="w-3.5 h-3.5" />} label="Options Picked">

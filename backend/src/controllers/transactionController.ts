@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import prisma from "../prismaClient";
-import { applyTransactionEffect } from "../utils/transactionStock";
+import { applyTransactionEffect, transactionIngredientRows } from "../utils/transactionStock";
 import { buildOrderId, startOfToday } from "../utils/orderId";
 
 const VALID_CATEGORIES = ["SALE", "CALIBRATION", "INTERNAL", "WASTE"];
@@ -172,16 +172,7 @@ export async function createTransaction(req: Request, res: Response) {
           paymentMethod: category === "SALE" ? paymentMethod : null,
           notes: notes || null,
           stockLowFlag,
-          ingredients: {
-            create: breakdown.map((row) => ({
-              sourceType: row.sourceType,
-              packedStockId: row.packedStockId,
-              preparedIngredientId: row.preparedIngredientId,
-              costGroup: row.costGroup,
-              quantity: row.quantity,
-              costAtUse: row.costAtUse,
-            })),
-          },
+          ingredients: { create: transactionIngredientRows(breakdown) },
         },
       });
     });

@@ -18,6 +18,9 @@ export interface SalesImportRow {
   /** False = no product in Product Master has this name. The row
    * shows an Unmatched badge and can be linked by hand. */
   productMatched: boolean;
+  /** True once this row's quantity has been deducted from stock (posted
+   * as a SALE). Set by the detail endpoint only. */
+  stockPosted?: boolean;
   outlet: string | null;
   department: string | null;
   category: string | null;
@@ -47,6 +50,8 @@ export interface SalesImportSummary {
   importedBy: string | null;
   createdAt: string;
   rowCount: number;
+  /** Rows already deducted from stock (list endpoint only). */
+  postedCount?: number;
 }
 
 export interface SalesImportDetail extends SalesImportSummary {

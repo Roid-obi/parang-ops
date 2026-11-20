@@ -42,6 +42,13 @@ export async function createSalesImport(
   return handleResponse(res);
 }
 
+/** Deducts stock for every imported row that's linked to a product but
+ * not deducted yet — across all periods (older imports included). */
+export async function postPendingSales(): Promise<{ posted: number; unmatched: number }> {
+  const res = await fetch(`${BASE_URL}/post-pending`, { method: "POST" });
+  return handleResponse(res);
+}
+
 export async function deleteSalesImport(id: string): Promise<void> {
   const res = await fetch(`${BASE_URL}/${id}`, { method: "DELETE" });
   if (!res.ok && res.status !== 204) {
