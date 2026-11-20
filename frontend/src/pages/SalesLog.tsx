@@ -22,8 +22,10 @@ import {
   fetchSalesImports,
   fetchSalesImportById,
   deleteSalesImport,
+  postPendingSales,
 } from "../api/salesImports";
 import { SalesImportDetail, SalesImportRow, SalesImportSummary } from "../types/salesImport";
+import StockPostingBanner from "../components/StockPostingBanner";
 import { DatabaseTab } from "../types/navigation";
 import { useRefreshOnShow } from "../context/PageActivityContext";
 
@@ -262,7 +264,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
   async function handleDeleteImport() {
     if (!detail) return;
     const confirmed = window.confirm(
-      `Delete the imported data for ${formatPeriodLabel(detail.periodStart, detail.periodEnd)}? This can't be undone, and that period can be re-imported afterward.`
+      `Delete the imported data for ${formatPeriodLabel(detail.periodStart, detail.periodEnd)}? The stock its sales deducted will be given back. This can't be undone, and that period can be re-imported afterward.`
     );
     if (!confirmed) return;
     try {
@@ -365,6 +367,27 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
           <p className="text-sm text-parang-subtle">Loading period data...</p>
         ) : (
           <>
+            {(() => {
+              const sellable = detail.rows.filter((r) => r.quantitySold > 0);
+              const posted = sellable.filter((r) => r.stockPosted).length;
+              const ready = sellable.filter((r) => !r.stockPosted && r.productMatched).length;
+              return (
+                <StockPostingBanner
+                  totalRows={sellable.length}
+                  postedRows={posted}
+                  readyRows={ready}
+                  unlinkedRows={sellable.length - posted - ready}
+                  linkHint="matched to a product"
+                  onPostPending={async () => {
+                    const result = await postPendingSales();
+                    loadDetail();
+                    loadImports();
+                    return result;
+                  }}
+                />
+              );
+            })()}
+
             {/* KPI Row */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
               <div className="bg-white rounded-lg border border-parang-outline/30 shadow-sm p-4">

@@ -37,6 +37,13 @@ export async function createExtraSalesImport(parsed: ParsedExtraSalesImport): Pr
   await handleResponse(res);
 }
 
+/** Deducts stock for every imported Sub Ekstra row that's mapped but
+ * not deducted yet — across all periods (older imports included). */
+export async function postPendingExtraSales(): Promise<{ posted: number; unmatched: number }> {
+  const res = await fetch(`${BASE_URL}/post-pending`, { method: "POST" });
+  return handleResponse(res);
+}
+
 export async function deleteExtraSalesImport(id: string): Promise<void> {
   const res = await fetch(`${BASE_URL}/${id}`, { method: "DELETE" });
   await handleResponse(res);

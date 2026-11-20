@@ -1,5 +1,5 @@
 import prisma from "../prismaClient";
-import { applyTransactionEffect } from "./transactionStock";
+import { applyTransactionEffect, transactionIngredientRows } from "./transactionStock";
 import { buildOrderId, startOfToday } from "./orderId";
 import { PaymentMethod, TransactionSource } from "@prisma/client";
 
@@ -48,16 +48,7 @@ export async function createSaleTransactionFromPos(params: PosOrderParams) {
         paymentMethod: params.paymentMethod,
         stockLowFlag,
         externalInvoiceId: params.externalInvoiceId,
-        ingredients: {
-          create: breakdown.map((row) => ({
-            sourceType: row.sourceType,
-            packedStockId: row.packedStockId,
-            preparedIngredientId: row.preparedIngredientId,
-            costGroup: row.costGroup,
-            quantity: row.quantity,
-            costAtUse: row.costAtUse,
-          })),
-        },
+        ingredients: { create: transactionIngredientRows(breakdown) },
       },
     });
   });

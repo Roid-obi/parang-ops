@@ -8,6 +8,12 @@ import {
 } from "./menuController";
 import { productNameKey } from "../utils/productName";
 import { logActivity, diffFields } from "../utils/activityLog";
+import {
+  deleteImportWithReversal,
+  importPeriodNote,
+  postImportSales,
+  ImportSaleToPost,
+} from "../utils/importStockPosting";
 
 interface ImportRowInput {
   productName: string;
@@ -39,7 +45,52 @@ function serializeImport(imp: any) {
     importedBy: imp.importedBy,
     createdAt: imp.createdAt,
     rowCount: imp.rows?.length,
+    /** Rows already posted as SALE transactions (stock deducted). Only
+     * present when the caller loaded each row's `transaction`. */
+    postedCount: imp.rows?.[0] && "transaction" in imp.rows[0]
+      ? imp.rows.filter((r: any) => r.transaction).length
+      : undefined,
   };
+}
+
+/**
+ * Posts every not-yet-posted row that now resolves to a product — one
+ * import at a time, each import all-or-nothing. Pass an importId to
+ * limit it to that import (right after it's created); omit it to sweep
+ * everything (after a product is linked, or to post older imports).
+ */
+export async function postPendingSalesRows(importId?: string) {
+  const rows = await prisma.salesImportRow.findMany({
+    where: { transaction: null, quantitySold: { gt: 0 }, ...(importId ? { importId } : {}) },
+    include: { import: { select: { periodStart: true, periodEnd: true } } },
+  });
+  if (rows.length === 0) return { posted: 0, unmatched: 0 };
+
+  const resolved = await resolveProductsForRows(rows);
+  const byImport = new Map<string, ImportSaleToPost[]>();
+  let unmatched = 0;
+  for (const row of resolved) {
+    if (!row.productId) {
+      unmatched++;
+      continue;
+    }
+    const list = byImport.get(row.importId) ?? [];
+    list.push({
+      kind: "SALES",
+      rowId: row.id,
+      menuId: row.productId,
+      menuName: row.productName,
+      quantity: row.quantitySold,
+      revenueAmount: row.salesRp - row.refundRp,
+      date: row.import.periodEnd,
+      note: importPeriodNote("Import Majoo", row.import.periodStart, row.import.periodEnd),
+    });
+    byImport.set(row.importId, list);
+  }
+
+  let posted = 0;
+  for (const items of byImport.values()) posted += await postImportSales(items);
+  return { posted, unmatched };
 }
 
 /**
@@ -129,7 +180,7 @@ export async function resolveProductsForRows<
 export async function getSalesImports(req: Request, res: Response) {
   try {
     const imports = await prisma.salesImport.findMany({
-      include: { rows: { select: { id: true } } },
+      include: { rows: { select: { id: true, transaction: { select: { id: true } } } } },
       orderBy: { periodStart: "desc" },
     });
     res.json({ items: imports.map(serializeImport) });
@@ -153,13 +204,15 @@ export async function getSalesImportById(req: Request, res: Response) {
   try {
     const imp = await prisma.salesImport.findUnique({
       where: { id: req.params.id },
-      include: { rows: true },
+      include: { rows: { include: { transaction: { select: { id: true } } } } },
     });
     if (!imp) return res.status(404).json({ message: "Sales import not found" });
 
-    const resolvedRows = (await resolveProductsForRows(imp.rows)).map((row) => ({
+    const resolvedRows = (await resolveProductsForRows(imp.rows)).map(({ transaction, ...row }) => ({
       ...row,
       grossProfitRp: row.salesRp - row.refundRp - row.hpp + row.hppRefund,
+      /** True once this row's quantity has been deducted from stock. */
+      stockPosted: Boolean(transaction),
     }));
 
     res.json({ ...serializeImport(imp), rows: resolvedRows });
@@ -262,7 +315,22 @@ export async function createSalesImport(req: Request, res: Response) {
       include: { rows: true },
     });
 
-    res.status(201).json({ ...serializeImport(created), rows: created.rows });
+    // The import itself is saved either way; deducting stock is a second
+    // step so a posting problem can be retried (POST /post-pending)
+    // instead of losing the import.
+    let stockPosting: { posted: number; unmatched: number; error?: string };
+    try {
+      stockPosting = await postPendingSalesRows(created.id);
+    } catch (postError) {
+      console.error("createSalesImport stock posting error:", postError);
+      stockPosting = {
+        posted: 0,
+        unmatched: 0,
+        error: postError instanceof Error ? postError.message : "Stock deduction failed",
+      };
+    }
+
+    res.status(201).json({ ...serializeImport(created), rows: created.rows, stockPosting });
   } catch (error) {
     console.error("createSalesImport error:", error);
     res.status(500).json({
@@ -274,11 +342,15 @@ export async function createSalesImport(req: Request, res: Response) {
 /**
  * DELETE /api/sales-imports/:id
  * Removes a whole imported period (e.g. to fix a mistaken import) —
- * cascades its rows, and frees up that period to be re-imported.
+ * gives back the stock its rows deducted, removes those sales, cascades
+ * its rows, and frees up that period to be re-imported.
  */
 export async function deleteSalesImport(req: Request, res: Response) {
   try {
-    await prisma.salesImport.delete({ where: { id: req.params.id } });
+    const id = req.params.id;
+    await deleteImportWithReversal({ salesImportRow: { importId: id } }, (tx) =>
+      tx.salesImport.delete({ where: { id } })
+    );
     res.status(204).send();
   } catch (error) {
     console.error("deleteSalesImport error:", error);
@@ -332,15 +404,36 @@ export async function mapNameToProduct(req: Request, res: Response) {
       });
     }
 
+    // Rows that were waiting on this name can deduct stock now.
+    const stockPosting = await postPendingSalesRows();
+
     res.json({
       message: `"${menu.menuName}" is now named "${updated.menuName}", matching Majoo. Every sales row with this name resolves to it.`,
       menuId: updated.id,
       menuName: updated.menuName,
+      stockPosting,
     });
   } catch (error) {
     console.error("mapNameToProduct error:", error);
     res.status(500).json({
       message: error instanceof Error ? error.message : "Failed to link product",
+    });
+  }
+}
+
+/**
+ * POST /api/sales-imports/post-pending
+ * Deducts stock for every imported row that resolves to a product but
+ * hasn't been posted yet — older imports from before posting existed,
+ * and rows whose product was created or renamed since.
+ */
+export async function postPendingSales(_req: Request, res: Response) {
+  try {
+    res.json(await postPendingSalesRows());
+  } catch (error) {
+    console.error("postPendingSales error:", error);
+    res.status(500).json({
+      message: error instanceof Error ? error.message : "Failed to deduct stock for imported sales",
     });
   }
 }

@@ -1,6 +1,12 @@
 import { Request, Response } from "express";
 import prisma from "../prismaClient";
 import { attachMenuPrepCosts, menuInclude, serializeMenu } from "./menuController";
+import {
+  deleteImportWithReversal,
+  importPeriodNote,
+  postImportSales,
+  ImportSaleToPost,
+} from "../utils/importStockPosting";
 
 interface ExtraImportRowInput {
   subExtraName: string;
@@ -42,7 +48,55 @@ function serializeImport(imp: any) {
     importedBy: imp.importedBy,
     createdAt: imp.createdAt,
     rowCount: imp.rows?.length,
+    /** Rows already posted as SALE transactions (stock deducted). Only
+     * present when the caller loaded each row's `transaction`. */
+    postedCount: imp.rows?.[0] && "transaction" in imp.rows[0]
+      ? imp.rows.filter((r: any) => r.transaction).length
+      : undefined,
   };
+}
+
+/**
+ * Posts every not-yet-posted Sub Ekstra row whose option is now mapped
+ * to a product — one import at a time, each all-or-nothing. Same idea
+ * as salesImportController's postPendingSalesRows.
+ */
+export async function postPendingExtraRows(importId?: string) {
+  const rows = await prisma.extraSalesImportRow.findMany({
+    where: { transaction: null, quantity: { gt: 0 }, ...(importId ? { importId } : {}) },
+    include: { import: { select: { periodStart: true, periodEnd: true } } },
+  });
+  if (rows.length === 0) return { posted: 0, unmatched: 0 };
+
+  const resolved = resolveExtraRows(rows, await buildExtraMappingIndex());
+  const byImport = new Map<string, ImportSaleToPost[]>();
+  let unmatched = 0;
+  for (const row of resolved) {
+    if (!row.productId || !row.productName) {
+      unmatched++;
+      continue;
+    }
+    const list = byImport.get(row.importId) ?? [];
+    list.push({
+      kind: "EXTRA",
+      rowId: row.id,
+      menuId: row.productId,
+      menuName: row.productName,
+      quantity: row.quantity,
+      revenueAmount: row.salesRp - row.refundRp,
+      date: row.import.periodEnd,
+      note: importPeriodNote(
+        `Import Ekstra (${row.extraName} › ${row.subExtraName})`,
+        row.import.periodStart,
+        row.import.periodEnd
+      ),
+    });
+    byImport.set(row.importId, list);
+  }
+
+  let posted = 0;
+  for (const items of byImport.values()) posted += await postImportSales(items);
+  return { posted, unmatched };
 }
 
 /** (Ekstra, Sub Ekstra) → the linked Product, live-costed. Same idea as
@@ -136,7 +190,7 @@ function summarizeIngredientUsage(rows: ReturnType<typeof resolveExtraRows>) {
 export async function getExtraSalesImports(_req: Request, res: Response) {
   try {
     const imports = await prisma.extraSalesImport.findMany({
-      include: { rows: { select: { id: true } } },
+      include: { rows: { select: { id: true, transaction: { select: { id: true } } } } },
       orderBy: { periodStart: "desc" },
     });
     res.json({ items: imports.map(serializeImport) });
@@ -155,11 +209,17 @@ export async function getExtraSalesImportById(req: Request, res: Response) {
   try {
     const imp = await prisma.extraSalesImport.findUnique({
       where: { id: req.params.id },
-      include: { rows: true },
+      include: { rows: { include: { transaction: { select: { id: true } } } } },
     });
     if (!imp) return res.status(404).json({ message: "Ekstra sales import not found" });
 
-    const rows = resolveExtraRows(imp.rows, await buildExtraMappingIndex());
+    const rows = resolveExtraRows(imp.rows, await buildExtraMappingIndex()).map(
+      ({ transaction, ...row }) => ({
+        ...row,
+        /** True once this row's quantity has been deducted from stock. */
+        stockPosted: Boolean(transaction),
+      })
+    );
     res.json({ ...serializeImport(imp), rows, ingredientUsage: summarizeIngredientUsage(rows) });
   } catch (error) {
     console.error("getExtraSalesImportById error:", error);
@@ -243,7 +303,21 @@ export async function createExtraSalesImport(req: Request, res: Response) {
       include: { rows: true },
     });
 
-    res.status(201).json({ ...serializeImport(created), rows: created.rows });
+    // Saved either way; a posting failure can be retried via
+    // POST /post-pending instead of losing the import.
+    let stockPosting: { posted: number; unmatched: number; error?: string };
+    try {
+      stockPosting = await postPendingExtraRows(created.id);
+    } catch (postError) {
+      console.error("createExtraSalesImport stock posting error:", postError);
+      stockPosting = {
+        posted: 0,
+        unmatched: 0,
+        error: postError instanceof Error ? postError.message : "Stock deduction failed",
+      };
+    }
+
+    res.status(201).json({ ...serializeImport(created), rows: created.rows, stockPosting });
   } catch (error) {
     console.error("createExtraSalesImport error:", error);
     res.status(500).json({
@@ -254,11 +328,15 @@ export async function createExtraSalesImport(req: Request, res: Response) {
 
 /**
  * DELETE /api/extra-sales/:id
- * Removes a whole imported period (cascades its rows).
+ * Removes a whole imported period — gives back the stock its rows
+ * deducted, removes those sales, then cascades its rows.
  */
 export async function deleteExtraSalesImport(req: Request, res: Response) {
   try {
-    await prisma.extraSalesImport.delete({ where: { id: req.params.id } });
+    const id = req.params.id;
+    await deleteImportWithReversal({ extraSalesImportRow: { importId: id } }, (tx) =>
+      tx.extraSalesImport.delete({ where: { id } })
+    );
     res.status(204).send();
   } catch (error) {
     console.error("deleteExtraSalesImport error:", error);
@@ -294,10 +372,15 @@ export async function mapExtraOption(req: Request, res: Response) {
       update: { menuId },
     });
 
+    // Rows that were waiting on this option can deduct stock now.
+    // Already-posted rows keep the product they were posted with.
+    const stockPosting = await postPendingExtraRows();
+
     res.json({
       message: `"${req.body.extraName} › ${req.body.subExtraName}" is now mapped to "${menu.menuName}".`,
       menuId: menu.id,
       menuName: menu.menuName,
+      stockPosting,
     });
   } catch (error) {
     console.error("mapExtraOption error:", error);
@@ -311,6 +394,8 @@ export async function mapExtraOption(req: Request, res: Response) {
  * DELETE /api/extra-sales/map
  * Body: { extraName, subExtraName }
  * Unlinks an option — its rows go back to unmapped (HPP 0, no usage).
+ * Stock already deducted for those rows stays deducted: the sales did
+ * happen. Delete and re-import the period to undo it.
  */
 export async function unmapExtraOption(req: Request, res: Response) {
   try {
@@ -324,5 +409,21 @@ export async function unmapExtraOption(req: Request, res: Response) {
   } catch (error) {
     console.error("unmapExtraOption error:", error);
     res.status(500).json({ message: "Failed to unmap Sub Ekstra" });
+  }
+}
+
+/**
+ * POST /api/extra-sales/post-pending
+ * Deducts stock for every imported Sub Ekstra row that's mapped but not
+ * yet posted — older imports, and options mapped since.
+ */
+export async function postPendingExtraSales(_req: Request, res: Response) {
+  try {
+    res.json(await postPendingExtraRows());
+  } catch (error) {
+    console.error("postPendingExtraSales error:", error);
+    res.status(500).json({
+      message: error instanceof Error ? error.message : "Failed to deduct stock for imported ekstra sales",
+    });
   }
 }
