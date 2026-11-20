@@ -10,13 +10,48 @@ interface SankeyDiagramProps {
   height?: number;
 }
 
-/** Vertical gap between two stacked node boxes, in px. */
-const NODE_GAP = 14;
+/** Vertical gap between two stacked node slots, in px. */
+const NODE_GAP = 8;
 const NODE_WIDTH = 12;
-/** Room reserved beside each column for its text label. */
-const LABEL_GUTTER = 120;
+/** Every node gets at least this much vertical room, so its two-line
+ * label (name + value) never collides with its neighbour's — a tiny
+ * supplier still draws a thin bar, but its slot stays readable. */
+const MIN_SLOT = 30;
+/** Breathing room above the first and below the last slot, so the
+ * outermost labels aren't clipped by the SVG edge. */
+const PAD_Y = 12;
+/** Space between a node bar and its label text. */
+const LABEL_OFFSET = 8;
+/** Side gutters size themselves to the longest label, within these. */
+const MIN_GUTTER = 72;
+const MAX_GUTTER_RATIO = 0.28;
+const NAME_FONT = '600 11px "Plus Jakarta Sans", system-ui, sans-serif';
+const VALUE_FONT = '400 10px "JetBrains Mono", ui-monospace, monospace';
+
+let measureCtx: CanvasRenderingContext2D | null = null;
+function textWidth(text: string, font: string): number {
+  if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
+  if (!measureCtx) return text.length * 6.5;
+  measureCtx.font = font;
+  return measureCtx.measureText(text).width;
+}
+
+/** Shortens `text` with an ellipsis until it fits `maxWidth`. */
+function fitText(text: string, font: string, maxWidth: number): string {
+  if (textWidth(text, font) <= maxWidth) return text;
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (textWidth(text.slice(0, mid).trimEnd() + "…", font) <= maxWidth) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo > 0 ? text.slice(0, lo).trimEnd() + "…" : "…";
+}
 
 interface LaidOutNode extends SankeyNode {
+  /** The name as drawn — ellipsised if it didn't fit its gutter. */
+  label: string;
   x: number;
   y: number;
   height: number;
@@ -78,7 +113,7 @@ export default function SankeyDiagram({
 
   const layout = useMemo(() => {
     if (width <= 0 || nodes.length === 0) {
-      return { nodes: [] as LaidOutNode[], links: [] as LaidOutLink[] };
+      return { nodes: [] as LaidOutNode[], links: [] as LaidOutLink[], height };
     }
 
     const inflow = new Map<string, number>();
@@ -97,30 +132,70 @@ export default function SankeyDiagram({
       1
     );
     const maxNodeCount = Math.max(...columns.map((col) => col.length), 1);
-    const plotHeight = Math.max(height - (maxNodeCount - 1) * NODE_GAP, 40);
+    const plotHeight = Math.max(height - PAD_Y * 2 - (maxNodeCount - 1) * NODE_GAP, 120);
     const scale = plotHeight / tallestColumn;
 
-    const innerWidth = Math.max(width - LABEL_GUTTER * 2, 120);
-    const columnX = (c: number) => LABEL_GUTTER + (innerWidth - NODE_WIDTH) * (c / 3);
+    // Gutters fit the widest label of the outer columns (suppliers on the
+    // left, HPP / Gross Profit on the right), capped so the ribbons keep
+    // most of the width; anything still too long is ellipsised.
+    const maxGutter = Math.max(MIN_GUTTER, width * MAX_GUTTER_RATIO);
+    const gutterFor = (col: SankeyNode[]) =>
+      Math.min(
+        Math.max(
+          MIN_GUTTER,
+          ...col.map(
+            (n) =>
+              Math.max(
+                textWidth(n.name, NAME_FONT),
+                textWidth(formatValue(valueOf(n.id)), VALUE_FONT)
+              ) +
+              LABEL_OFFSET +
+              4
+          )
+        ),
+        maxGutter
+      );
+    const leftGutter = gutterFor(columns[0]);
+    const rightGutter = gutterFor(columns[3]);
+    const innerWidth = Math.max(width - leftGutter - rightGutter, 120);
+    const columnX = (c: number) => leftGutter + (innerWidth - NODE_WIDTH) * (c / 3);
+    // Outer columns label into their gutter; middle columns label to
+    // their right, into the space before the next column.
+    const labelRoomFor = (c: number) =>
+      c === 0
+        ? leftGutter - LABEL_OFFSET - 4
+        : c === 3
+        ? rightGutter - LABEL_OFFSET - 4
+        : innerWidth / 3 - NODE_WIDTH - LABEL_OFFSET * 2;
+
+    // Each node's slot is its bar height, but never less than MIN_SLOT;
+    // the chart grows taller when a column needs more room than `height`.
+    const slotOf = (id: string) => Math.max(valueOf(id) * scale, MIN_SLOT);
+    const columnHeights = columns.map(
+      (col) =>
+        col.reduce((sum, n) => sum + slotOf(n.id), 0) + Math.max(col.length - 1, 0) * NODE_GAP
+    );
+    const chartHeight = Math.max(height, Math.max(...columnHeights) + PAD_Y * 2);
 
     const laidOut = new Map<string, LaidOutNode>();
     columns.forEach((col, columnIndex) => {
-      const columnHeight =
-        col.reduce((sum, n) => sum + valueOf(n.id) * scale, 0) + (col.length - 1) * NODE_GAP;
       // Each column is centred against the tallest one, which reads far
       // better than top-aligning when columns carry different totals.
-      let cursor = Math.max((height - columnHeight) / 2, 0);
+      let cursor = Math.max((chartHeight - columnHeights[columnIndex]) / 2, PAD_Y);
+      const room = labelRoomFor(columnIndex);
       col.forEach((node) => {
         const nodeHeight = Math.max(valueOf(node.id) * scale, 2);
+        const slot = slotOf(node.id);
         laidOut.set(node.id, {
           ...node,
+          label: fitText(node.name, NAME_FONT, room),
           x: columnX(columnIndex),
-          y: cursor,
+          y: cursor + (slot - nodeHeight) / 2,
           height: nodeHeight,
           value: valueOf(node.id),
           color: CHART_PALETTE[nodes.indexOf(node) % CHART_PALETTE.length],
         });
-        cursor += nodeHeight + NODE_GAP;
+        cursor += slot + NODE_GAP;
       });
     });
 
@@ -152,12 +227,12 @@ export default function SankeyDiagram({
       });
     }
 
-    return { nodes: [...laidOut.values()], links: laidOutLinks };
-  }, [nodes, links, width, height]);
+    return { nodes: [...laidOut.values()], links: laidOutLinks, height: chartHeight };
+  }, [nodes, links, width, height, formatValue]);
 
   return (
     <div ref={containerRef} className="relative w-full">
-      <svg width="100%" height={height} role="img" aria-label="Inventory flow diagram">
+      <svg width="100%" height={layout.height} role="img" aria-label="Inventory flow diagram">
         <g>
           {layout.links.map((link, i) => {
             const id = `${link.source}->${link.target}`;
@@ -216,15 +291,15 @@ export default function SankeyDiagram({
                   style={{ transition: "opacity 0.15s ease" }}
                 />
                 <text
-                  x={labelOnLeft ? node.x - 8 : node.x + NODE_WIDTH + 8}
+                  x={labelOnLeft ? node.x - LABEL_OFFSET : node.x + NODE_WIDTH + LABEL_OFFSET}
                   y={node.y + node.height / 2 - 4}
                   textAnchor={labelOnLeft ? "end" : "start"}
                   className="fill-parang-text text-[11px] font-semibold"
                 >
-                  {node.name}
+                  {node.label}
                 </text>
                 <text
-                  x={labelOnLeft ? node.x - 8 : node.x + NODE_WIDTH + 8}
+                  x={labelOnLeft ? node.x - LABEL_OFFSET : node.x + NODE_WIDTH + LABEL_OFFSET}
                   y={node.y + node.height / 2 + 9}
                   textAnchor={labelOnLeft ? "end" : "start"}
                   className="fill-parang-subtle text-[10px] font-mono"
