@@ -124,27 +124,69 @@ export function parseMajooSubExtraReport(fileName: string, sheetRows: unknown[][
     throw new Error('Could not find the report\'s "Periode" row to determine which period this covers.');
   }
 
+  // Columns are located by their header text, not position: the
+  // "Rangkuman" export and the per-"Outlet" export carry the same
+  // columns, but the Outlet one inserts an extra column after "Ekstra",
+  // which shifted every figure one place when read by index (Jumlah
+  // landed in Jumlah (%), etc.). Falls back to the Rangkuman positions
+  // for any header that isn't found.
+  const header = sheetRows[headerRowIndex].map((cell) =>
+    String(cell ?? "")
+      .toLowerCase()
+      .replace(/\(rp\.?\)/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
+  const col = (label: string, fallback: number) => {
+    const idx = header.indexOf(label);
+    return idx === -1 ? fallback : idx;
+  };
+  const C = {
+    subExtra: col("sub ekstra", 0),
+    extra: col("ekstra", 1),
+    quantity: col("jumlah", 2),
+    quantityPercent: col("jumlah (%)", 3),
+    salesRp: col("penjualan", 4),
+    salesPercent: col("penjualan (%)", 5),
+    grossProfitRp: col("laba kotor", 6),
+    refundQty: col("jumlah refund", 8),
+    refundRp: col("refund", 9),
+    hpp: col("hpp", 10),
+    hppRefund: col("hpp refund", 11),
+  };
+
   const rows: ParsedExtraSalesImport["rows"] = [];
   for (let i = headerRowIndex + 1; i < sheetRows.length; i++) {
     const row = sheetRows[i];
     if (!row || row[0] === undefined || row[0] === null || row[0] === "") break; // first blank row ends the table
     rows.push({
-      subExtraName: String(row[0]).trim(),
-      extraName: String(row[1] ?? "").trim(),
-      quantity: Number(row[2]) || 0,
-      quantityPercent: Number(row[3]) || 0,
-      salesRp: Number(row[4]) || 0,
-      salesPercent: Number(row[5]) || 0,
-      grossProfitRp: Number(row[6]) || 0,
-      refundQty: Number(row[8]) || 0,
-      refundRp: Number(row[9]) || 0,
-      hpp: Number(row[10]) || 0,
-      hppRefund: Number(row[11]) || 0,
+      subExtraName: String(row[C.subExtra]).trim(),
+      extraName: String(row[C.extra] ?? "").trim(),
+      quantity: Number(row[C.quantity]) || 0,
+      quantityPercent: Number(row[C.quantityPercent]) || 0,
+      salesRp: Number(row[C.salesRp]) || 0,
+      salesPercent: Number(row[C.salesPercent]) || 0,
+      grossProfitRp: Number(row[C.grossProfitRp]) || 0,
+      refundQty: Number(row[C.refundQty]) || 0,
+      refundRp: Number(row[C.refundRp]) || 0,
+      hpp: Number(row[C.hpp]) || 0,
+      hppRefund: Number(row[C.hppRefund]) || 0,
     });
   }
 
   if (rows.length === 0) {
     throw new Error("No Sub Ekstra rows found below the report's header row.");
+  }
+
+  // Cross-check against Majoo's own header figure. If the columns were
+  // misread (a different export layout, a renamed header), the row
+  // quantities won't add up to "Total Sub Ekstra" — refuse the file
+  // rather than save wrong quantities that would then deduct wrong stock.
+  const quantitySum = rows.reduce((sum, r) => sum + r.quantity, 0);
+  if (totalSubExtra > 0 && quantitySum !== totalSubExtra) {
+    throw new Error(
+      `The quantities in this file add up to ${quantitySum}, but its header says "Total Sub Ekstra" is ${totalSubExtra}, so the columns weren't read correctly. Nothing was imported. Export "Laporan Penjualan Sub Ekstra (Rangkuman)" from Majoo and try again, or send this file to the developer.`
+    );
   }
 
   return { ...period, totalPenjualan, totalSubExtra, totalRefund, fileName, rows };
