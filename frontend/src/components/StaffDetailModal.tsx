@@ -1,4 +1,8 @@
-import { X } from "lucide-react";
+import { useState } from "react";
+import { Pencil, Trash2, X } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { deleteStaff } from "../api/staff";
+import StaffAvatar from "./StaffAvatar";
 import {
   DAY_LABELS,
   EMPLOYMENT_TYPE_LABELS,
@@ -17,33 +21,68 @@ function formatDate(iso: string) {
 interface StaffDetailModalProps {
   staff: Staff;
   onClose: () => void;
+  /** Opens the Edit Staff form for this staff member. */
+  onEdit?: (staff: Staff) => void;
 }
 
-export default function StaffDetailModal({ staff, onClose }: StaffDetailModalProps) {
+export default function StaffDetailModal({ staff, onClose, onEdit }: StaffDetailModalProps) {
+  const auth = useAuth();
+  // Edit / Delete are personal-account actions — only offered on the
+  // card of whoever is unlocked on this device (the API enforces the
+  // same rule).
+  const isOwnAccount = auth.staff?.id === staff.id;
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deletePin, setDeletePin] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function handleDelete() {
+    if (!/^\d{4}$/.test(deletePin)) {
+      setDeleteError("Enter your 4-digit PIN to confirm.");
+      return;
+    }
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteStaff(staff.id, deletePin);
+      // The unlocked identity no longer exists — back to the PIN screen.
+      auth.lock();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Something went wrong.");
+      setDeleting(false);
+    }
+  }
+
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-lg animate-scale-in max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider sticky top-0 bg-white">
           <h2 className="text-lg font-semibold text-parang-text">Staff Details</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-parang-subtle hover:text-parang-text"
-            aria-label="Close"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-3">
+            {onEdit && isOwnAccount && (
+              <button
+                type="button"
+                onClick={() => onEdit(staff)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-parang-outline text-sm font-medium text-parang-text hover:bg-gray-50"
+              >
+                <Pencil className="w-4 h-4" />
+                Edit
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-parang-subtle hover:text-parang-text"
+              aria-label="Close"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="px-4 sm:px-6 py-5">
           <div className="flex items-center gap-4 mb-6">
-            <div className="w-16 h-16 rounded-full overflow-hidden bg-gray-100 shrink-0">
-              <img
-                src={staff.photoUrl}
-                alt={staff.nickname}
-                className="w-full h-full object-cover"
-              />
-            </div>
+            <StaffAvatar photoUrl={staff.photoUrl} alt={staff.nickname} />
             <div>
               <h3 className="text-xl font-bold text-parang-text">{staff.nickname}</h3>
               <p className="text-sm text-parang-subtle">{staff.fullName}</p>
@@ -84,6 +123,65 @@ export default function StaffDetailModal({ staff, onClose }: StaffDetailModalPro
                   </span>
                 </div>
               ))}
+            </div>
+          )}
+
+          {isOwnAccount && (
+            <div className="mt-6 pt-4 border-t border-parang-divider">
+              {!confirmingDelete ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(true)}
+                  className="flex items-center gap-2 text-sm font-medium text-status-low hover:underline"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Delete My Account
+                </button>
+              ) : (
+                <div className="rounded-lg border border-status-low/40 bg-status-lowBg p-4 space-y-3">
+                  <p className="text-sm text-parang-text">
+                    Your account and schedule will be deleted and you'll be signed out. Your
+                    past attendance records are kept. This can't be undone.
+                  </p>
+                  <label className="block">
+                    <span className="block text-xs font-semibold uppercase tracking-wide text-parang-subtle mb-1.5">
+                      Enter your PIN to confirm
+                    </span>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={4}
+                      autoFocus
+                      value={deletePin}
+                      onChange={(e) => setDeletePin(e.target.value.replace(/[^0-9]/g, ""))}
+                      placeholder="••••"
+                      className="input tracking-widest font-mono w-32"
+                    />
+                  </label>
+                  {deleteError && <p className="text-sm text-status-low">{deleteError}</p>}
+                  <div className="flex justify-end gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmingDelete(false);
+                        setDeletePin("");
+                        setDeleteError(null);
+                      }}
+                      className="px-4 py-2 rounded-md border border-parang-outline bg-white text-parang-text text-sm font-medium hover:bg-gray-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDelete}
+                      disabled={deleting}
+                      className="px-4 py-2 rounded-md bg-status-low text-white text-sm font-medium hover:opacity-90 disabled:opacity-50"
+                    >
+                      {deleting ? "Deleting..." : "Delete Account"}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

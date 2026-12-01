@@ -156,6 +156,7 @@ function RosterTab({
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [viewingStaff, setViewingStaff] = useState<Staff | null>(null);
+  const [editingStaff, setEditingStaff] = useState<Staff | null>(null);
 
   const activeFilterCount = Object.values(filters).filter(Boolean).length;
 
@@ -242,8 +243,24 @@ function RosterTab({
         </div>
       )}
 
-      {viewingStaff && (
-        <StaffDetailModal staff={viewingStaff} onClose={() => setViewingStaff(null)} />
+      {viewingStaff && !editingStaff && (
+        <StaffDetailModal
+          staff={viewingStaff}
+          onClose={() => setViewingStaff(null)}
+          onEdit={setEditingStaff}
+        />
+      )}
+
+      {editingStaff && (
+        <NewStaffModal
+          staff={editingStaff}
+          onClose={() => setEditingStaff(null)}
+          onSaved={(saved) => {
+            // Return to the details view showing the fresh data.
+            setViewingStaff(saved);
+            load();
+          }}
+        />
       )}
     </>
   );

@@ -33,23 +33,50 @@ export async function fetchAllStaff(): Promise<Staff[]> {
   return data.items;
 }
 
+function formToBody(form: NewStaffForm) {
+  return {
+    fullName: form.fullName,
+    nickname: form.nickname,
+    position: form.position,
+    employmentType: form.employmentType,
+    photoUrl: form.photoUrl,
+    pin: form.pin,
+    schedules: form.schedules.map((s) => ({
+      day: s.day,
+      startTime: s.startTime,
+      endTime: s.endTime,
+    })),
+  };
+}
+
 export async function createStaff(form: NewStaffForm): Promise<Staff> {
   const res = await fetch(BASE_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      fullName: form.fullName,
-      nickname: form.nickname,
-      position: form.position,
-      employmentType: form.employmentType,
-      photoUrl: form.photoUrl,
-      pin: form.pin,
-      schedules: form.schedules.map((s) => ({
-        day: s.day,
-        startTime: s.startTime,
-        endTime: s.endTime,
-      })),
-    }),
+    body: JSON.stringify(formToBody(form)),
+  });
+  return handleResponse(res);
+}
+
+/** Deletes the unlocked staff member's OWN account; `pin` is their
+ * current PIN, re-typed to confirm. */
+export async function deleteStaff(id: string, pin: string): Promise<void> {
+  const res = await fetch(`${BASE_URL}/${id}`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin }),
+  });
+  await handleResponse(res);
+}
+
+/** Saves every field of the Edit Staff form. An empty `pin` keeps the
+ * staff member's current PIN; `schedules` replaces the whole Flexible
+ * Schedule (an empty list clears it). */
+export async function updateStaff(id: string, form: NewStaffForm): Promise<Staff> {
+  const res = await fetch(`${BASE_URL}/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(formToBody(form)),
   });
   return handleResponse(res);
 }

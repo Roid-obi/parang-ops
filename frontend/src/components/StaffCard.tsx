@@ -4,6 +4,7 @@ import {
   Staff,
   summarizeSchedule,
 } from "../types/staff";
+import StaffAvatar from "./StaffAvatar";
 
 interface StaffCardProps {
   staff: Staff;
@@ -31,13 +32,7 @@ export default function StaffCard({ staff, onView }: StaffCardProps) {
         {EMPLOYMENT_TYPE_LABELS[staff.employmentType].toUpperCase()}
       </span>
 
-      <div className="w-16 h-16 rounded-full overflow-hidden bg-gray-100 mb-3 shrink-0">
-        <img
-          src={staff.photoUrl}
-          alt={staff.nickname}
-          className="w-full h-full object-cover"
-        />
-      </div>
+      <StaffAvatar photoUrl={staff.photoUrl} alt={staff.nickname} className="w-16 h-16 mb-3" />
 
       <h3 className="font-bold text-parang-text">{staff.nickname}</h3>
       <p className="text-sm text-parang-subtle mb-2">{truncatedFullName(staff.fullName)}</p>

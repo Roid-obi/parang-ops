@@ -19,7 +19,8 @@ export const SHIFT_WINDOWS: Record<ShiftType, string> = {
 
 export interface AttendanceLog {
   id: string;
-  staffId: string;
+  /** null once that staff member deleted their own account. */
+  staffId: string | null;
   staffName: string;
   shift: ShiftType;
   clockIn: string;

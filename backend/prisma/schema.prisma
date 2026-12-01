@@ -766,8 +766,10 @@ model StaffSchedule {
 // week, and are never recalculated afterward.
 model AttendanceLog {
   id           String           @id @default(uuid())
-  staff        Staff            @relation(fields: [staffId], references: [id])
-  staffId      String           @map("staff_id")
+  /// Null once the staff member deleted their own account — the log
+  /// itself is kept, still readable through the staffName snapshot.
+  staff        Staff?           @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  staffId      String?          @map("staff_id")
   staffName    String           @map("staff_name") // snapshot (nickname) at log time
   shift        ShiftType
   clockIn      DateTime         @map("clock_in")

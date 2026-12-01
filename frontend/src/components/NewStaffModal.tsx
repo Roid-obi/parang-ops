@@ -12,7 +12,8 @@ import {
   Staff,
   StaffPosition,
 } from "../types/staff";
-import { createStaff } from "../api/staff";
+import { createStaff, updateStaff } from "../api/staff";
+import { useAuth } from "../context/AuthContext";
 
 let rowIdCounter = 0;
 function nextRowId() {
@@ -34,13 +35,40 @@ const EMPTY_FORM: NewStaffForm = {
   schedules: [emptyRow()],
 };
 
+/** Pre-fills the form from an existing staff member for Edit mode. The
+ * PIN starts empty — the API never returns it — and stays unchanged
+ * unless a new one is typed. */
+function formFromStaff(staff: Staff): NewStaffForm {
+  return {
+    fullName: staff.fullName,
+    nickname: staff.nickname,
+    position: staff.position,
+    employmentType: staff.employmentType,
+    photoUrl: staff.photoUrl,
+    pin: "",
+    schedules: staff.schedules.map((s) => ({
+      rowId: nextRowId(),
+      day: s.day,
+      startTime: s.startTime,
+      endTime: s.endTime,
+    })),
+  };
+}
+
 interface NewStaffModalProps {
+  /** When given, the modal edits this staff member instead of adding
+   * a new one. */
+  staff?: Staff;
   onClose: () => void;
   onSaved: (staff: Staff) => void;
 }
 
-export default function NewStaffModal({ onClose, onSaved }: NewStaffModalProps) {
-  const [form, setForm] = useState<NewStaffForm>(EMPTY_FORM);
+export default function NewStaffModal({ staff, onClose, onSaved }: NewStaffModalProps) {
+  const isEdit = Boolean(staff);
+  const auth = useAuth();
+  const [form, setForm] = useState<NewStaffForm>(() =>
+    staff ? formFromStaff(staff) : EMPTY_FORM
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -91,7 +119,9 @@ export default function NewStaffModal({ onClose, onSaved }: NewStaffModalProps) 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    if (!form.photoUrl) {
+    // A photo is required when adding staff; in Edit mode it can be
+    // removed (the avatar then shows a placeholder icon).
+    if (!isEdit && !form.photoUrl) {
       setError("A profile photo is required.");
       return;
     }
@@ -107,7 +137,8 @@ export default function NewStaffModal({ onClose, onSaved }: NewStaffModalProps) 
       setError("Please select an employment type.");
       return;
     }
-    if (!/^\d{4}$/.test(form.pin)) {
+    // In Edit mode an empty PIN means "keep the current one".
+    if ((!isEdit || form.pin !== "") && !/^\d{4}$/.test(form.pin)) {
       setError("PIN must be exactly 4 digits.");
       return;
     }
@@ -115,7 +146,17 @@ export default function NewStaffModal({ onClose, onSaved }: NewStaffModalProps) 
     setSubmitting(true);
     setError(null);
     try {
-      const saved = await createStaff(form);
+      const saved = staff ? await updateStaff(staff.id, form) : await createStaff(form);
+      // Editing whoever is currently unlocked on this device: refresh
+      // the name/photo shown for them across the app right away.
+      if (auth.staff && auth.staff.id === saved.id) {
+        auth.unlock({
+          id: saved.id,
+          nickname: saved.nickname,
+          fullName: saved.fullName,
+          photoUrl: saved.photoUrl,
+        });
+      }
       onSaved(saved);
       onClose();
     } catch (err) {
@@ -129,7 +170,9 @@ export default function NewStaffModal({ onClose, onSaved }: NewStaffModalProps) 
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-3 sm:p-4 animate-fade-in">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-xl animate-scale-in max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider sticky top-0 bg-white z-10">
-          <h2 className="text-lg font-semibold text-parang-text">Add New Staff</h2>
+          <h2 className="text-lg font-semibold text-parang-text">
+            {isEdit ? "Edit Staff" : "Add New Staff"}
+          </h2>
           <button
             type="button"
             onClick={onClose}
@@ -142,7 +185,7 @@ export default function NewStaffModal({ onClose, onSaved }: NewStaffModalProps) 
 
         <form onSubmit={handleSubmit} className="px-4 sm:px-6 py-5 space-y-5">
           {/* Photo */}
-          <Field label="Staff Photograph" required>
+          <Field label="Staff Photograph" required={!isEdit}>
             <div className="flex items-center gap-4">
               <div className="w-16 h-16 rounded-full bg-gray-50 border border-dashed border-parang-outline flex items-center justify-center overflow-hidden shrink-0">
                 {form.photoUrl ? (
@@ -170,6 +213,20 @@ export default function NewStaffModal({ onClose, onSaved }: NewStaffModalProps) 
                 >
                   {form.photoUrl ? "Change photo" : "Upload photo"}
                 </button>
+                {isEdit && form.photoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateField("photoUrl", "");
+                      // Let the same file be picked again after removing it.
+                      if (fileInputRef.current) fileInputRef.current.value = "";
+                    }}
+                    className="flex items-center gap-1.5 text-sm font-medium text-status-low hover:underline w-fit"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Remove photo
+                  </button>
+                )}
               </div>
             </div>
           </Field>
@@ -236,9 +293,13 @@ export default function NewStaffModal({ onClose, onSaved }: NewStaffModalProps) 
 
           {/* Security PIN — added beyond the reference screenshot; see README */}
           <Field
-            label="Set 4-Digit Security PIN"
-            required
-            hint="Used to verify this staff member's identity during check-in/check-out."
+            label={isEdit ? "Change 4-Digit Security PIN" : "Set 4-Digit Security PIN"}
+            required={!isEdit}
+            hint={
+              isEdit
+                ? "Leave empty to keep the current PIN. Must not match another staff member's PIN."
+                : "Used to verify this staff member's identity during check-in/check-out."
+            }
           >
             <input
               type="text"
@@ -246,7 +307,7 @@ export default function NewStaffModal({ onClose, onSaved }: NewStaffModalProps) 
               maxLength={4}
               value={form.pin}
               onChange={(e) => updateField("pin", e.target.value.replace(/[^0-9]/g, ""))}
-              placeholder="e.g., 1234"
+              placeholder={isEdit ? "••••" : "e.g., 1234"}
               className="input tracking-widest font-mono"
             />
           </Field>
@@ -336,7 +397,7 @@ export default function NewStaffModal({ onClose, onSaved }: NewStaffModalProps) 
               disabled={submitting}
               className="px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep disabled:opacity-50"
             >
-              {submitting ? "Saving..." : "Save Staff"}
+              {submitting ? "Saving..." : isEdit ? "Save Changes" : "Save Staff"}
             </button>
           </div>
         </form>
