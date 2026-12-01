@@ -187,9 +187,11 @@ export async function createStaff(req: Request, res: Response) {
     const { fullName, nickname, position, employmentType, photoUrl, pin, schedules } =
       req.body;
 
-    if (!fullName || !nickname || !photoUrl) {
+    // photoUrl is optional: staff without one get the frontend's
+    // default avatar (frontend/public/default-avatar.jpg).
+    if (!fullName || !nickname) {
       return res.status(400).json({
-        message: "fullName, nickname, and photoUrl are required fields",
+        message: "fullName and nickname are required fields",
       });
     }
     if (!position || !VALID_POSITIONS.includes(position)) {
@@ -220,7 +222,7 @@ export async function createStaff(req: Request, res: Response) {
         nickname,
         position,
         employmentType,
-        photoUrl,
+        photoUrl: typeof photoUrl === "string" ? photoUrl : "",
         pin,
         schedules: { create: scheduleRows },
       },

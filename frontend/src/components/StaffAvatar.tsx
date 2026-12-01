@@ -1,7 +1,10 @@
-import { UserRound } from "lucide-react";
+import { useState } from "react";
 
-/** Round staff photo with a placeholder icon for staff who removed
- * their photo (empty photoUrl). Size/margins come from `className`. */
+/** Shown for every staff member who hasn't uploaded a profile photo
+ * (or removed it), and whenever an uploaded photo fails to load. */
+export const DEFAULT_AVATAR_URL = "/default-avatar.jpg";
+
+/** Round staff photo. Size/margins come from `className`. */
 export default function StaffAvatar({
   photoUrl,
   alt,
@@ -11,15 +14,19 @@ export default function StaffAvatar({
   alt: string;
   className?: string;
 }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const src = photoUrl && photoUrl !== failedUrl ? photoUrl : DEFAULT_AVATAR_URL;
+
   return (
-    <div
-      className={`rounded-full overflow-hidden bg-gray-100 shrink-0 flex items-center justify-center ${className}`}
-    >
-      {photoUrl ? (
-        <img src={photoUrl} alt={alt} className="w-full h-full object-cover" />
-      ) : (
-        <UserRound className="w-1/2 h-1/2 text-parang-outline" aria-label={alt} />
-      )}
+    <div className={`rounded-full overflow-hidden bg-black shrink-0 ${className}`}>
+      <img
+        src={src}
+        alt={alt}
+        className="w-full h-full object-cover"
+        onError={() => {
+          if (src !== DEFAULT_AVATAR_URL) setFailedUrl(src);
+        }}
+      />
     </div>
   );
 }

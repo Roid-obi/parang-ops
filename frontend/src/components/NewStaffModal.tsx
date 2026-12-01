@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { UserRound, Trash2, Plus, X } from "lucide-react";
+import { Trash2, Plus, X } from "lucide-react";
+import StaffAvatar from "./StaffAvatar";
 import {
   DAYS_OF_WEEK,
   DAY_LABELS,
@@ -119,12 +120,8 @@ export default function NewStaffModal({ staff, onClose, onSaved }: NewStaffModal
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    // A photo is required when adding staff; in Edit mode it can be
-    // removed (the avatar then shows a placeholder icon).
-    if (!isEdit && !form.photoUrl) {
-      setError("A profile photo is required.");
-      return;
-    }
+    // The photo is optional — without one, StaffAvatar shows the
+    // default avatar (public/default-avatar.jpg).
     if (!form.fullName || !form.nickname) {
       setError("Full name and nickname are required.");
       return;
@@ -185,19 +182,12 @@ export default function NewStaffModal({ staff, onClose, onSaved }: NewStaffModal
 
         <form onSubmit={handleSubmit} className="px-4 sm:px-6 py-5 space-y-5">
           {/* Photo */}
-          <Field label="Staff Photograph" required={!isEdit}>
+          <Field
+            label="Staff Photograph"
+            hint={form.photoUrl ? undefined : "No photo uploaded — the default avatar will be used."}
+          >
             <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-full bg-gray-50 border border-dashed border-parang-outline flex items-center justify-center overflow-hidden shrink-0">
-                {form.photoUrl ? (
-                  <img
-                    src={form.photoUrl}
-                    alt="Staff preview"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <UserRound className="w-6 h-6 text-parang-outline" />
-                )}
-              </div>
+              <StaffAvatar photoUrl={form.photoUrl} alt="Staff preview" />
               <div className="flex flex-col gap-2">
                 <input
                   ref={fileInputRef}
@@ -213,7 +203,7 @@ export default function NewStaffModal({ staff, onClose, onSaved }: NewStaffModal
                 >
                   {form.photoUrl ? "Change photo" : "Upload photo"}
                 </button>
-                {isEdit && form.photoUrl && (
+                {form.photoUrl && (
                   <button
                     type="button"
                     onClick={() => {
