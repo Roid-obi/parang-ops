@@ -82,6 +82,9 @@ export interface NewPrepLogForm {
    * `assignedStaff`. */
   preppedBy: string;
   preparedAt: string;
+  /** How many pcs of the recipe were prepared (whole number ≥ 1).
+   * Kept as a string so the input can be cleared while typing. */
+  quantity: string;
 }
 
 export const EMPTY_PREP_LOG_FORM: NewPrepLogForm = {
@@ -90,6 +93,7 @@ export const EMPTY_PREP_LOG_FORM: NewPrepLogForm = {
   prepBatchId: "",
   preppedBy: "",
   preparedAt: "",
+  quantity: "1",
 };
 
 export interface PrepLogFilterState {

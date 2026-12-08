@@ -109,6 +109,14 @@ export default function AddPrepLogModal({
 
   const selected = prepItems.find((i) => i.id === form.prepItemId);
 
+  // How many pcs of the recipe are being prepared — scales every
+  // ingredient and the yield. Invalid input previews as 1.
+  const qtyNum = Number(form.quantity);
+  const qtyValid = Number.isInteger(qtyNum) && qtyNum >= 1;
+  const multiplier = qtyValid ? qtyNum : 1;
+  // Round off float noise (0.1 × 3 = 0.30000000000000004).
+  const scale = (n: number) => Math.round(n * multiplier * 10000) / 10000;
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.prepCategoryId) {
@@ -117,6 +125,10 @@ export default function AddPrepLogModal({
     }
     if (!form.prepItemId) {
       setError("Select a source prep item.");
+      return;
+    }
+    if (!qtyValid) {
+      setError("Quantity must be a whole number of at least 1 pcs.");
       return;
     }
     if (!form.prepBatchId) {
@@ -196,6 +208,22 @@ export default function AddPrepLogModal({
             </p>
           )}
 
+          <Field
+            label="Quantity Prepared (pcs)"
+            required
+            hint="How many pcs of this recipe were made — ingredients and yield below are multiplied by it."
+          >
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              step={1}
+              value={form.quantity}
+              onChange={(e) => setForm((p) => ({ ...p, quantity: e.target.value }))}
+              className="input"
+            />
+          </Field>
+
           {/* Ingredients — read straight off the chosen recipe. */}
           <div>
             <p className="text-sm font-medium text-parang-text mb-2">Ingredients</p>
@@ -227,15 +255,17 @@ export default function AddPrepLogModal({
                         <span className="text-parang-text font-medium truncate">{ing.name}</span>
                       </div>
                       <span className="font-semibold text-parang-text whitespace-nowrap shrink-0">
-                        {ing.qty} {ing.unit}
+                        {scale(ing.qty)} {ing.unit}
                       </span>
                     </li>
                   ))}
                 </ul>
                 <div className="flex items-center justify-end gap-4 mt-3 pt-3 border-t-2 border-parang-text">
-                  <span className="text-sm text-parang-subtle font-medium">Batch Yield:</span>
+                  <span className="text-sm text-parang-subtle font-medium">
+                    {multiplier > 1 ? `Total Yield (${multiplier} pcs):` : "Batch Yield:"}
+                  </span>
                   <span className="text-sm font-bold font-mono text-parang-text whitespace-nowrap">
-                    {selected.outputQty} {selected.baseUnit ?? ""}
+                    {scale(selected.outputQty)} {selected.baseUnit ?? ""}
                   </span>
                 </div>
                 <p className="text-xs text-parang-subtle mt-2">
