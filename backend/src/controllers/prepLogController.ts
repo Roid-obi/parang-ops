@@ -49,7 +49,8 @@ async function findOrCreatePrepStock(
  */
 async function resolveInputs(
   tx: Prisma.TransactionClient,
-  ingredients: any[]
+  ingredients: any[],
+  multiplier = 1
 ) {
   const inputs: {
     sourceType: "REPACKED" | "RAW" | "PREP";
@@ -62,7 +63,7 @@ async function resolveInputs(
   for (const item of ingredients) {
     if (item.sourceType === "RAW" || (!item.repackedItem && !item.sourcePrepItem && item.rawIngredient)) {
       const raw = item.rawIngredient;
-      const needed = item.quantity ?? 1;
+      const needed = (item.quantity ?? 1) * multiplier;
       const current = await tx.rawIngredient.findUnique({
         where: { id: raw.id },
         select: { id: true, namaBahan: true, satuan: true, stok: true },
@@ -79,7 +80,7 @@ async function resolveInputs(
       });
     } else if (item.sourceType === "PREP" || item.sourcePrepItem) {
       const prep = item.sourcePrepItem;
-      const needed = item.quantity ?? 1;
+      const needed = (item.quantity ?? 1) * multiplier;
       const current = await tx.preparedIngredient.findUnique({
         where: { prepItemId: prep.id },
         select: { id: true, name: true, satuan: true, stok: true },
@@ -96,7 +97,7 @@ async function resolveInputs(
       });
     } else {
       const repacked = item.repackedItem;
-      const neededTotal = item.quantity ?? 1;
+      const neededTotal = (item.quantity ?? 1) * multiplier;
       const batches = await tx.packedStock.findMany({
         where: { repackedItemId: repacked.id, stok: { gt: 0 } },
         orderBy: { packedAt: "asc" },
@@ -316,15 +317,23 @@ export async function getPrepLogById(req: Request, res: Response) {
 
 /**
  * POST /api/prep-logs
- * Body: { prepItemId, prepBatchId, assignedStaff, preparedAt? }
+ * Body: { prepItemId, prepBatchId, assignedStaff, preparedAt?, quantity? }
  * `preparedAt` is free — it need not fall inside the chosen batch's
  * date range (see PrepBatch).
+ * `quantity` = how many pcs of the recipe were prepared (whole number,
+ * default 1). Every ingredient and the yield are multiplied by it, and
+ * the scaled figures are what's stored — so deleting the log reverses
+ * exactly what was taken and added.
  */
 export async function createPrepLog(req: Request, res: Response) {
   try {
     const { prepItemId, prepBatchId, assignedStaff, preparedAt } = req.body;
+    const quantity = req.body.quantity == null || req.body.quantity === "" ? 1 : Number(req.body.quantity);
 
     if (!prepItemId) return res.status(400).json({ message: "prepItemId is required" });
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      return res.status(400).json({ message: "Quantity must be a whole number of at least 1 pcs." });
+    }
     if (!prepBatchId) return res.status(400).json({ message: "Select a batch for this prep log." });
     if (!assignedStaff) return res.status(400).json({ message: "assignedStaff is required" });
 
@@ -375,13 +384,13 @@ export async function createPrepLog(req: Request, res: Response) {
       return res.status(400).json({ message: `"${prepItem.name}" has no ingredients defined.` });
     }
 
-    const outputQty = prepItem.expectedOutputQty ?? 1;
+    const outputQty = (prepItem.expectedOutputQty ?? 1) * quantity;
     const outputUnit = prepItem.expectedOutputUnit ?? "unit";
 
     const preparedAtDate = preparedAt ? new Date(preparedAt) : new Date();
 
     const log = await prisma.$transaction(async (tx) => {
-      const inputs = await resolveInputs(tx, prepItem.ingredients);
+      const inputs = await resolveInputs(tx, prepItem.ingredients, quantity);
 
       const prepStock = await findOrCreatePrepStock(tx, prepItem, outputUnit);
 

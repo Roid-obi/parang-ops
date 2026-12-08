@@ -52,6 +52,7 @@ export async function createPrepLog(form: NewPrepLogForm): Promise<PrepLog> {
       prepBatchId: form.prepBatchId,
       assignedStaff: form.preppedBy,
       preparedAt: form.preparedAt || null,
+      quantity: Number(form.quantity),
     }),
   });
   return handleResponse(res);
