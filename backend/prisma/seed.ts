@@ -4,10 +4,10 @@ const prisma = new PrismaClient();
 
 async function main() {
   const staffData: Prisma.StaffCreateInput[] = [
-    { nickname: "Rena", fullName: "Rena Lestari", position: "BARISTA", employmentType: "FULL_TIME", photoUrl: "", pin: "1234" },
-    { nickname: "Andi Barista", fullName: "Andi S", position: "BARISTA", employmentType: "PART_TIME", photoUrl: "", pin: "1111" },
-    { nickname: "Budi", fullName: "Budi", position: "HEAD_BARISTA", employmentType: "FULL_TIME", photoUrl: "", pin: "2222" },
-    { nickname: "Sari", fullName: "Sari", position: "BARISTA", employmentType: "PART_TIME", photoUrl: "", pin: "3333" }
+    { nickname: "Rena", fullName: "Rena Lestari", position: "BARISTA", employmentType: "FULL_TIME", photoUrl: "" },
+    { nickname: "Andi Barista", fullName: "Andi S", position: "BARISTA", employmentType: "PART_TIME", photoUrl: "" },
+    { nickname: "Budi", fullName: "Budi", position: "HEAD_BARISTA", employmentType: "FULL_TIME", photoUrl: "" },
+    { nickname: "Sari", fullName: "Sari", position: "BARISTA", employmentType: "PART_TIME", photoUrl: "" }
   ];
   for (const s of staffData) {
     const existing = await prisma.staff.findFirst({ where: { nickname: s.nickname } });

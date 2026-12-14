@@ -6,6 +6,14 @@ body {
   font-family: "Plus Jakarta Sans", system-ui, sans-serif;
 }
 
+/* Edge adds its own show-password eye to password fields. Our
+ * PasswordInput already has a larger one, so hide the browser's to
+ * avoid two eyes side by side. */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
+
 @layer components {
   /* Scrolls normally — wheel, trackpad, keyboard, touch, scrollbar
    * dragging aside — but paints no scrollbar track. Deliberately opt-in

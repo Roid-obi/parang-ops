@@ -23,32 +23,39 @@ interface StaffDetailModalProps {
   onClose: () => void;
   /** Opens the Edit Staff form for this staff member. */
   onEdit?: (staff: Staff) => void;
+  /** Called after an OWNER deletes someone else's profile. */
+  onDeleted?: () => void;
 }
 
-export default function StaffDetailModal({ staff, onClose, onEdit }: StaffDetailModalProps) {
+export default function StaffDetailModal({ staff, onClose, onEdit, onDeleted }: StaffDetailModalProps) {
   const auth = useAuth();
-  // Edit / Delete are personal-account actions — only offered on the
-  // card of whoever is unlocked on this device (the API enforces the
-  // same rule).
+  // Edit / Delete: your own profile, or anyone's for an OWNER (the API
+  // enforces the same rule).
   const isOwnAccount = auth.staff?.id === staff.id;
+  const canManage = isOwnAccount || auth.user?.role === "OWNER";
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [deletePin, setDeletePin] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   async function handleDelete() {
-    if (!/^\d{4}$/.test(deletePin)) {
-      setDeleteError("Enter your 4-digit PIN to confirm.");
+    if (!deletePassword) {
+      setDeleteError("Ketik password akun Anda untuk konfirmasi.");
       return;
     }
     setDeleting(true);
     setDeleteError(null);
     try {
-      await deleteStaff(staff.id, deletePin);
-      // The unlocked identity no longer exists — back to the PIN screen.
-      auth.lock();
+      await deleteStaff(staff.id, deletePassword);
+      if (isOwnAccount) {
+        // Your own login went with the profile — back to the login screen.
+        await auth.logout();
+      } else {
+        onDeleted?.();
+        onClose();
+      }
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : "Something went wrong.");
+      setDeleteError(err instanceof Error ? err.message : "Terjadi kesalahan.");
       setDeleting(false);
     }
   }
@@ -59,7 +66,7 @@ export default function StaffDetailModal({ staff, onClose, onEdit }: StaffDetail
         <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-parang-divider sticky top-0 bg-white">
           <h2 className="text-lg font-semibold text-parang-text">Staff Details</h2>
           <div className="flex items-center gap-3">
-            {onEdit && isOwnAccount && (
+            {onEdit && canManage && (
               <button
                 type="button"
                 onClick={() => onEdit(staff)}
@@ -126,7 +133,7 @@ export default function StaffDetailModal({ staff, onClose, onEdit }: StaffDetail
             </div>
           )}
 
-          {isOwnAccount && (
+          {canManage && (
             <div className="mt-6 pt-4 border-t border-parang-divider">
               {!confirmingDelete ? (
                 <button
@@ -135,27 +142,27 @@ export default function StaffDetailModal({ staff, onClose, onEdit }: StaffDetail
                   className="flex items-center gap-2 text-sm font-medium text-status-low hover:underline"
                 >
                   <Trash2 className="w-4 h-4" />
-                  Delete My Account
+                  {isOwnAccount ? "Hapus profil & akun saya" : `Hapus profil ${staff.nickname}`}
                 </button>
               ) : (
                 <div className="rounded-lg border border-status-low/40 bg-status-lowBg p-4 space-y-3">
                   <p className="text-sm text-parang-text">
-                    Your account and schedule will be deleted and you'll be signed out. Your
-                    past attendance records are kept. This can't be undone.
+                    {isOwnAccount
+                      ? "Profil, jadwal, dan akun login Anda akan dihapus, lalu Anda keluar dari aplikasi."
+                      : `Profil, jadwal, dan akun login ${staff.nickname} akan dihapus.`}{" "}
+                    Riwayat absensi tetap disimpan. Tindakan ini tidak bisa dibatalkan.
                   </p>
                   <label className="block">
                     <span className="block text-xs font-semibold uppercase tracking-wide text-parang-subtle mb-1.5">
-                      Enter your PIN to confirm
+                      Ketik password Anda untuk konfirmasi
                     </span>
                     <input
                       type="password"
-                      inputMode="numeric"
-                      maxLength={4}
+                      autoComplete="current-password"
                       autoFocus
-                      value={deletePin}
-                      onChange={(e) => setDeletePin(e.target.value.replace(/[^0-9]/g, ""))}
-                      placeholder="••••"
-                      className="input tracking-widest font-mono w-32"
+                      value={deletePassword}
+                      onChange={(e) => setDeletePassword(e.target.value)}
+                      className="input h-12"
                     />
                   </label>
                   {deleteError && <p className="text-sm text-status-low">{deleteError}</p>}
@@ -164,12 +171,12 @@ export default function StaffDetailModal({ staff, onClose, onEdit }: StaffDetail
                       type="button"
                       onClick={() => {
                         setConfirmingDelete(false);
-                        setDeletePin("");
+                        setDeletePassword("");
                         setDeleteError(null);
                       }}
                       className="px-4 py-2 rounded-md border border-parang-outline bg-white text-parang-text text-sm font-medium hover:bg-gray-50"
                     >
-                      Cancel
+                      Batal
                     </button>
                     <button
                       type="button"
@@ -177,7 +184,7 @@ export default function StaffDetailModal({ staff, onClose, onEdit }: StaffDetail
                       disabled={deleting}
                       className="px-4 py-2 rounded-md bg-status-low text-white text-sm font-medium hover:opacity-90 disabled:opacity-50"
                     >
-                      {deleting ? "Deleting..." : "Delete Account"}
+                      {deleting ? "Menghapus…" : "Hapus"}
                     </button>
                   </div>
                 </div>

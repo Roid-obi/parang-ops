@@ -1,7 +1,7 @@
 /**
  * Every page in App.tsx unmounts when you navigate away and re-fetches
  * everything when you come back — against a remote database that's a
- * spinner on every single tab switch. Like actorInterceptor.ts, this
+ * spinner on every single tab switch. Like authInterceptor.ts, this
  * wraps the global `fetch` ONCE (from main.tsx) so every `api/*.ts`
  * call benefits without touching any of them:
  *

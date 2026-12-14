@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import prisma from "../prismaClient";
 import { diffFields, logActivity } from "../utils/activityLog";
+import { verifyPassword } from "../utils/password";
 
 const VALID_POSITIONS = [
   "CEO",
@@ -46,19 +47,6 @@ function sanitizeSchedules(schedules: unknown) {
     .map((s: any) => ({ day: s.day, startTime: s.startTime, endTime: s.endTime }));
 }
 
-/** The PIN doubles as the app-wide unlock PIN (authController's
- * verifyPin matches the digits against EVERY staff member), so two
- * staff sharing one PIN would make the unlock ambiguous — whoever
- * comes first in the table always wins. True if a staff member other
- * than `excludeId` already uses this PIN. */
-async function isPinTaken(pin: string, excludeId?: string) {
-  const clash = await prisma.staff.findFirst({
-    where: { pin, ...(excludeId ? { NOT: { id: excludeId } } : {}) },
-    select: { id: true },
-  });
-  return clash !== null;
-}
-
 /** One comparable string per schedule list for the activity-log diff,
  * e.g. "MONDAY 09:00-17:00, TUESDAY 09:00-17:00". */
 function scheduleSignature(schedules: { day: string; startTime: string; endTime: string }[]) {
@@ -80,7 +68,6 @@ function serializeStaff(staff: any) {
     position: staff.position,
     employmentType: staff.employmentType,
     photoUrl: staff.photoUrl,
-    // pin intentionally omitted — never returned to the client
     schedules: staff.schedules?.map((s: any) => ({
       id: s.id,
       day: s.day,
@@ -175,17 +162,15 @@ export async function getStaffById(req: Request, res: Response) {
 }
 
 /**
- * POST /api/staff
- * Body: { fullName, nickname, position, employmentType, photoUrl, pin,
+ * POST /api/staff — OWNER only (see staffRoutes.ts).
+ * Body: { fullName, nickname, position, employmentType, photoUrl,
  *         schedules: [{ day, startTime, endTime }] }
- * Photo, name, nickname, and PIN are all required — matching the
- * spec's "strictly required" fields (PIN is a necessary addition
- * beyond the reference screenshot; see README).
+ * The login for this person is a separate step: the owner creates an
+ * account for them on the Pengguna page.
  */
 export async function createStaff(req: Request, res: Response) {
   try {
-    const { fullName, nickname, position, employmentType, photoUrl, pin, schedules } =
-      req.body;
+    const { fullName, nickname, position, employmentType, photoUrl, schedules } = req.body;
 
     // photoUrl is optional: staff without one get the frontend's
     // default avatar (frontend/public/default-avatar.jpg).
@@ -204,16 +189,6 @@ export async function createStaff(req: Request, res: Response) {
         message: `employmentType must be one of ${VALID_EMPLOYMENT_TYPES.join(", ")}`,
       });
     }
-    if (!pin || !/^\d{4}$/.test(pin)) {
-      return res.status(400).json({ message: "pin must be exactly 4 digits" });
-    }
-
-    if (await isPinTaken(pin)) {
-      return res
-        .status(409)
-        .json({ message: "This PIN is already used by another staff member." });
-    }
-
     const scheduleRows = sanitizeSchedules(schedules);
 
     const staff = await prisma.staff.create({
@@ -223,11 +198,19 @@ export async function createStaff(req: Request, res: Response) {
         position,
         employmentType,
         photoUrl: typeof photoUrl === "string" ? photoUrl : "",
-        pin,
         schedules: { create: scheduleRows },
       },
       include: { schedules: true },
     });
+
+    await logActivity(prisma, {
+      entityType: "Staff",
+      entityId: staff.id,
+      entityName: staff.nickname,
+      action: "CREATE",
+      changes: diffFields({}, staff, ["fullName", "nickname", "position", "employmentType"]),
+      actorName: req.actorName,
+    }).catch((err) => console.error("createStaff activity log error:", err));
 
     res.status(201).json(serializeStaff(staff));
   } catch (error) {
@@ -238,16 +221,14 @@ export async function createStaff(req: Request, res: Response) {
   }
 }
 
-/** Editing and deleting are personal-account actions: only the staff
- * member currently unlocked on the device (X-Actor-Id, see
- * middleware/actor.ts) may change or delete their OWN account.
- * Sends a 403 and returns false for anyone else. */
-function ensureOwnAccount(req: Request, res: Response, staffId: string) {
-  if (req.actorId !== staffId) {
-    res.status(403).json({ message: "You can only change your own account." });
-    return false;
-  }
-  return true;
+/** A staff profile may be changed by the person it belongs to (the
+ * logged-in account's linked staff — from the server session, not
+ * anything the client sends) or by an OWNER. Sends a 403 and returns
+ * false for anyone else. */
+function ensureOwnOrOwner(req: Request, res: Response, staffId: string) {
+  if (req.auth?.role === "OWNER" || req.auth?.staffId === staffId) return true;
+  res.status(403).json({ message: "Anda hanya bisa mengubah profil Anda sendiri." });
+  return false;
 }
 
 const STAFF_LOG_FIELDS = [
@@ -256,17 +237,16 @@ const STAFF_LOG_FIELDS = [
   "position",
   "employmentType",
   "photo",
-  "pin",
   "schedules",
 ] as const;
 
 /**
- * PUT /api/staff/:id
+ * PUT /api/staff/:id — own profile, or any profile for an OWNER.
  * Body: any subset of { fullName, nickname, position, employmentType,
- *                       photoUrl, pin, schedules }
- * Fields left out keep their current value; `pin` sent empty also
- * keeps the current PIN (the client never receives it, so it can't
- * resend it). When `schedules` is sent it REPLACES the whole Flexible
+ *                       photoUrl, schedules }
+ * Position and employment type are the owner's call: other users
+ * changing them get a 403. Fields left out keep their current value.
+ * When `schedules` is sent it REPLACES the whole Flexible
  * Schedule in one transaction — an empty array clears it. Past
  * AttendanceLog rows are untouched: each already stores its own
  * shift/status snapshot.
@@ -274,7 +254,7 @@ const STAFF_LOG_FIELDS = [
 export async function updateStaff(req: Request, res: Response) {
   try {
     const { id } = req.params;
-    if (!ensureOwnAccount(req, res, id)) return;
+    if (!ensureOwnOrOwner(req, res, id)) return;
     const existing = await prisma.staff.findUnique({
       where: { id },
       include: { schedules: true },
@@ -283,8 +263,19 @@ export async function updateStaff(req: Request, res: Response) {
       return res.status(404).json({ message: "Staff member not found" });
     }
 
-    const { fullName, nickname, position, employmentType, photoUrl, pin, schedules } =
+    const { fullName, nickname, position, employmentType, photoUrl, schedules } =
       req.body ?? {};
+
+    const isOwner = req.auth?.role === "OWNER";
+    if (
+      !isOwner &&
+      ((position !== undefined && position !== existing.position) ||
+        (employmentType !== undefined && employmentType !== existing.employmentType))
+    ) {
+      return res
+        .status(403)
+        .json({ message: "Jabatan dan status kerja hanya bisa diubah oleh owner." });
+    }
     const data: Record<string, any> = {};
 
     if (fullName !== undefined) {
@@ -323,18 +314,6 @@ export async function updateStaff(req: Request, res: Response) {
       }
       data.employmentType = employmentType;
     }
-    if (pin !== undefined && pin !== null && pin !== "") {
-      if (typeof pin !== "string" || !/^\d{4}$/.test(pin)) {
-        return res.status(400).json({ message: "pin must be exactly 4 digits" });
-      }
-      if (pin !== existing.pin && (await isPinTaken(pin, id))) {
-        return res
-          .status(409)
-          .json({ message: "This PIN is already used by another staff member." });
-      }
-      data.pin = pin;
-    }
-
     const replaceSchedules = schedules !== undefined;
     if (replaceSchedules && !Array.isArray(schedules)) {
       return res.status(400).json({ message: "schedules must be an array" });
@@ -355,8 +334,8 @@ export async function updateStaff(req: Request, res: Response) {
       });
     });
 
-    // Photo and PIN are logged only as "updated" markers, never their
-    // values (a data URL is huge; the PIN is a secret).
+    // The photo is logged only as an "updated" marker, never its value
+    // (a data URL is huge).
     const snapshot = (s: typeof existing) => ({
       fullName: s.fullName,
       nickname: s.nickname,
@@ -364,7 +343,6 @@ export async function updateStaff(req: Request, res: Response) {
       employmentType: s.employmentType,
       photo:
         s.photoUrl === existing.photoUrl ? "unchanged" : s.photoUrl ? "updated" : "removed",
-      pin: s.pin === existing.pin ? "unchanged" : "updated",
       schedules: scheduleSignature(s.schedules),
     });
     await logActivity(prisma, {
@@ -387,26 +365,43 @@ export async function updateStaff(req: Request, res: Response) {
 
 /**
  * DELETE /api/staff/:id
- * Body: { pin }
- * A staff member deletes their OWN account, re-typing their PIN to
- * confirm. Their Flexible Schedule goes with it (cascade); their
- * attendance history stays, unlinked (staffId → null) but still
- * labelled by its staffName snapshot. If this was the last staff
- * member, the universal PIN "0000" becomes active again (see
- * authController).
+ * Body: { password }
+ * The person themself, or an OWNER, deletes a staff profile, re-typing
+ * THEIR OWN login password to confirm. The Flexible Schedule and the
+ * linked login account go with it (cascade); attendance history stays,
+ * unlinked (staffId → null) but still labelled by its staffName
+ * snapshot. Refused if it would remove the last active OWNER login.
  */
 export async function deleteStaff(req: Request, res: Response) {
   try {
     const { id } = req.params;
-    if (!ensureOwnAccount(req, res, id)) return;
+    if (!ensureOwnOrOwner(req, res, id)) return;
 
-    const existing = await prisma.staff.findUnique({ where: { id } });
+    const existing = await prisma.staff.findUnique({ where: { id }, include: { account: true } });
     if (!existing) {
       return res.status(404).json({ message: "Staff member not found" });
     }
-    const pin = req.body?.pin;
-    if (typeof pin !== "string" || pin !== existing.pin) {
-      return res.status(400).json({ message: "Incorrect PIN." });
+
+    const actingAccount = await prisma.account.findUnique({ where: { id: req.auth!.accountId } });
+    const password = req.body?.password;
+    if (
+      !actingAccount ||
+      typeof password !== "string" ||
+      !(await verifyPassword(password, actingAccount.passwordHash))
+    ) {
+      return res.status(400).json({ message: "Password salah. Ketik password akun Anda untuk konfirmasi." });
+    }
+
+    const linked = existing.account;
+    if (linked && linked.role === "OWNER" && linked.isActive) {
+      const otherOwners = await prisma.account.count({
+        where: { role: "OWNER", isActive: true, NOT: { id: linked.id } },
+      });
+      if (otherOwners === 0) {
+        return res.status(400).json({
+          message: "Ini satu-satunya OWNER aktif. Buat OWNER lain dulu sebelum menghapus.",
+        });
+      }
     }
 
     await prisma.staff.delete({ where: { id } });

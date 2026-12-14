@@ -122,9 +122,6 @@ export interface NewStaffForm {
   position: StaffPosition | "";
   employmentType: EmploymentType | "";
   photoUrl: string;
-  /** Not in the reference screenshot — added because check-in/out
-   * can't verify identity without one. See README. */
-  pin: string;
   schedules: NewScheduleRow[];
 }
 

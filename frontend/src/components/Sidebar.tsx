@@ -27,9 +27,14 @@ import {
   ListPlus,
   Menu,
   X,
+  UserCog,
+  KeyRound,
 } from "lucide-react";
 import { DatabaseTab } from "../types/navigation";
 import { useAuth } from "../context/AuthContext";
+import { canOpenTab } from "../utils/permissions";
+import { ROLE_LABELS } from "../types/auth";
+import ChangePasswordModal from "./auth/ChangePasswordModal";
 
 interface SidebarProps {
   activePage: string;
@@ -90,6 +95,7 @@ const INVENTORY_LEAVES: Leaf[] = [
 const STAFF_LEAVES: Leaf[] = [
   { key: "staff", icon: <Users className="w-4 h-4" />, label: "Staff" },
   { key: "attendance", icon: <Fingerprint className="w-4 h-4" />, label: "Attendance" },
+  { key: "users", icon: <UserCog className="w-4 h-4" />, label: "Pengguna" },
 ];
 
 const OPERATIONS_LEAVES: Leaf[] = [
@@ -131,7 +137,11 @@ const ALL_LEAVES: Leaf[] = [
  * from a small top bar this component also renders.
  */
 export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
-  const { lock } = useAuth();
+  const { lock, user } = useAuth();
+  // Menu items this account's role can't open are hidden. The server
+  // refuses those pages anyway (403); hiding them just avoids dead ends.
+  const allow = (leaf: Leaf) => canOpenTab(user?.role, leaf.key);
+  const [changingPassword, setChangingPassword] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   const [userCollapsed, setCollapsed] = useState(() => {
     try {
@@ -268,7 +278,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
       {collapsed ? (
         /* --- Collapsed: flat icon rail, hover tooltips --- */
         <nav className="flex-1 px-2.5 mt-1 space-y-1 overflow-y-auto no-scrollbar">
-          {ALL_LEAVES.map((leaf) => (
+          {ALL_LEAVES.filter(allow).map((leaf) => (
             <CollapsedNavItem
               key={leaf.key}
               icon={leaf.icon}
@@ -283,7 +293,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
         /* --- Expanded: five flat, always-visible sections --- */
         <nav className="flex-1 px-3.5 mt-1 space-y-0.5 text-sm overflow-y-auto no-scrollbar">
           <SectionLabel>Navigation</SectionLabel>
-          {NAVIGATION_LEAVES.map((leaf) => (
+          {NAVIGATION_LEAVES.filter(allow).map((leaf) => (
             <NavItem
               key={leaf.key}
               icon={leaf.icon}
@@ -296,7 +306,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
 
           <SectionDivider />
           <SectionLabel>Master Data</SectionLabel>
-          {MASTER_DATA_LEAVES.map((leaf) => (
+          {MASTER_DATA_LEAVES.filter(allow).map((leaf) => (
             <NavItem
               key={leaf.key}
               icon={leaf.icon}
@@ -306,7 +316,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
               onClick={() => go(leaf.key)}
             />
           ))}
-          {MASTER_DATA_TAIL_LEAVES.map((leaf) => (
+          {MASTER_DATA_TAIL_LEAVES.filter(allow).map((leaf) => (
             <NavItem
               key={leaf.key}
               icon={leaf.icon}
@@ -319,7 +329,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
 
           <SectionDivider />
           <SectionLabel>Inventory</SectionLabel>
-          {INVENTORY_LEAVES.map((leaf) => (
+          {INVENTORY_LEAVES.filter(allow).map((leaf) => (
             <NavItem
               key={leaf.key}
               icon={leaf.icon}
@@ -332,7 +342,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
 
           <SectionDivider />
           <SectionLabel>Staff</SectionLabel>
-          {STAFF_LEAVES.map((leaf) => (
+          {STAFF_LEAVES.filter(allow).map((leaf) => (
             <NavItem
               key={leaf.key}
               icon={leaf.icon}
@@ -345,7 +355,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
 
           <SectionDivider />
           <SectionLabel>Operations</SectionLabel>
-          {OPERATIONS_LEAVES.map((leaf) => (
+          {OPERATIONS_LEAVES.filter(allow).map((leaf) => (
             <NavItem
               key={leaf.key}
               icon={leaf.icon}
@@ -361,11 +371,40 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
       {/* Footer */}
       <div className={`py-4 border-t border-parang-divider space-y-0.5 text-sm ${collapsed ? "px-2.5" : "px-3.5"}`}>
         {collapsed ? (
-          <CollapsedNavItem icon={<LogOut className="w-4 h-4" />} label="Log Out" onClick={lock} />
+          <>
+            <CollapsedNavItem
+              icon={<KeyRound className="w-4 h-4" />}
+              label="Ganti password"
+              onClick={() => setChangingPassword(true)}
+            />
+            <CollapsedNavItem
+              icon={<LogOut className="w-4 h-4" />}
+              label={`Keluar (${user?.displayName ?? ""})`}
+              onClick={lock}
+            />
+          </>
         ) : (
-          <NavItem icon={<LogOut className="w-4 h-4" />} label="Log Out" onClick={lock} />
+          <>
+            {user && (
+              <div className="px-3 pb-2 min-w-0">
+                <p className="truncate font-semibold text-parang-text" title={user.displayName}>
+                  {user.displayName}
+                </p>
+                <p className="truncate text-xs text-parang-subtle">
+                  {user.username} · {ROLE_LABELS[user.role]}
+                </p>
+              </div>
+            )}
+            <NavItem
+              icon={<KeyRound className="w-4 h-4" />}
+              label="Ganti password"
+              onClick={() => setChangingPassword(true)}
+            />
+            <NavItem icon={<LogOut className="w-4 h-4" />} label="Keluar" onClick={lock} />
+          </>
         )}
       </div>
+      {changingPassword && <ChangePasswordModal onClose={() => setChangingPassword(false)} />}
     </aside>
     </>
   );

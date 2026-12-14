@@ -24,11 +24,36 @@ import repackedItemRoutes from "./routes/repackedItemRoutes";
 import { prepCategoryRoutes, prepItemRoutes } from "./routes/prepRoutes";
 import ingredientMovementRoutes from "./routes/ingredientMovementRoutes";
 import activityLogRoutes from "./routes/activityLogRoutes";
-import { actorMiddleware } from "./middleware/actor";
+import accountRoutes from "./routes/accountRoutes";
+import { requireAuth, requirePasswordChanged, requireRole } from "./middleware/auth";
 
 const app = express();
 
-app.use(cors());
+app.disable("x-powered-by");
+// Behind Vercel's proxy: lets X-Forwarded-For reflect the real client.
+app.set("trust proxy", true);
+
+/**
+ * CORS: only the app's own frontend may call this API from a browser.
+ * Set CORS_ORIGINS to a comma-separated list, e.g.
+ *   CORS_ORIGINS=https://parang-ops-test.vercel.app,http://localhost:5173
+ * Left unset, every origin is allowed (local development) and a warning
+ * is logged — production must set it.
+ */
+const allowedOrigins = (process.env.CORS_ORIGINS ?? "")
+  .split(",")
+  .map((o) => o.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+if (allowedOrigins.length === 0) {
+  console.warn("[security] CORS_ORIGINS is not set — allowing every origin. Set it in production.");
+}
+app.use(
+  cors({
+    origin: allowedOrigins.length === 0 ? true : allowedOrigins,
+    allowedHeaders: ["Content-Type", "Authorization"],
+    maxAge: 600,
+  })
+);
 // List endpoints return large JSON (staff photos are inline data URLs),
 // which gzips several-fold. The POS event stream is skipped: compression
 // buffers output, which would hold SSE events back.
@@ -40,11 +65,23 @@ app.use(
   })
 );
 app.use(express.json({ limit: "10mb" }));
-app.use(actorMiddleware);
 
 app.get("/health", (_req, res) => {
   res.json({ status: "ok", service: "parang-ops-backend" });
 });
+
+// Login is the only public endpoint. Everything mounted after the
+// requireAuth line answers 401 without a valid session, and 403 while a
+// temporary password still has to be changed.
+app.use("/api/auth", authRoutes);
+app.use("/api", requireAuth, requirePasswordChanged);
+
+// Money figures and account management are role-restricted (403 otherwise).
+const ownerOrAdmin = requireRole("OWNER", "ADMIN");
+app.use("/api/accounts", requireRole("OWNER"), accountRoutes);
+app.use("/api/dashboard", ownerOrAdmin, dashboardRoutes);
+app.use("/api/analytics", ownerOrAdmin, analyticsRoutes);
+app.use("/api/reports/ingredient-movement", ownerOrAdmin, ingredientMovementRoutes);
 
 app.use("/api/ingredients", ingredientRoutes);
 app.use("/api/prepared-ingredients", preparedIngredientRoutes);
@@ -52,14 +89,11 @@ app.use("/api/menus", menuRoutes);
 app.use("/api/prep-logs", prepLogRoutes);
 app.use("/api/prep-batches", prepBatchRoutes);
 app.use("/api/transactions", transactionRoutes);
-app.use("/api/analytics", analyticsRoutes);
 app.use("/api/staff", staffRoutes);
 app.use("/api/attendance", attendanceRoutes);
 app.use("/api/purchases", purchaseRoutes);
 app.use("/api/packed-stocks", packedStockRoutes);
 app.use("/api/cleanup-tasks", cleanUpLogRoutes);
-app.use("/api/dashboard", dashboardRoutes);
-app.use("/api/auth", authRoutes);
 app.use("/api/sales-imports", salesImportRoutes);
 app.use("/api/extra-sales", extraSalesRoutes);
 app.use("/api/inventory-categories", inventoryCategoryRoutes);
@@ -69,7 +103,6 @@ app.use("/api/suppliers", supplierRoutes);
 app.use("/api/repacked-items", repackedItemRoutes);
 app.use("/api/prep-categories", prepCategoryRoutes);
 app.use("/api/prep-items", prepItemRoutes);
-app.use("/api/reports/ingredient-movement", ingredientMovementRoutes);
 app.use("/api/activity-log", activityLogRoutes);
 
 // Fallback 404

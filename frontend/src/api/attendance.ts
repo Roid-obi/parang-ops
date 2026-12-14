@@ -35,20 +35,14 @@ export async function fetchTodayStatus(): Promise<TodayStatus> {
   return handleResponse(res);
 }
 
-export async function checkIn(staffId: string, pin: string): Promise<AttendanceLog> {
-  const res = await fetch(`${BASE_URL}/check-in`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ staffId, pin }),
-  });
+/** Check in / out the LOGGED-IN staff member — the server decides who
+ * from the session, so there's nothing to send. */
+export async function checkIn(): Promise<AttendanceLog> {
+  const res = await fetch(`${BASE_URL}/check-in`, { method: "POST" });
   return handleResponse(res);
 }
 
-export async function checkOut(staffId: string, pin: string): Promise<AttendanceLog> {
-  const res = await fetch(`${BASE_URL}/check-out`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ staffId, pin }),
-  });
+export async function checkOut(): Promise<AttendanceLog> {
+  const res = await fetch(`${BASE_URL}/check-out`, { method: "POST" });
   return handleResponse(res);
 }

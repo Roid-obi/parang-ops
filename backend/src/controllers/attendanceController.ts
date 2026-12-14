@@ -76,40 +76,44 @@ export async function getAttendanceLogs(req: Request, res: Response) {
   }
 }
 
-async function verifyStaffPin(staffId: string, pin: string) {
+/**
+ * Attendance is always recorded for the person who is logged in: the
+ * staff profile linked to the session's account. Nothing in the request
+ * body can choose someone else, so nobody can clock in for a colleague.
+ */
+async function loggedInStaff(req: Request) {
+  const staffId = req.auth?.staffId;
+  if (!staffId) {
+    return {
+      error:
+        "Akun ini belum terhubung ke data staf, jadi belum bisa absen. Minta owner menghubungkannya di halaman Pengguna.",
+    } as const;
+  }
   const staff = await prisma.staff.findUnique({
     where: { id: staffId },
     include: { schedules: true },
   });
   if (!staff) {
-    return { error: "Staff member not found" as const };
-  }
-  if (staff.pin !== pin) {
-    return { error: "Incorrect PIN" as const };
+    return { error: "Data staf untuk akun ini tidak ditemukan." } as const;
   }
   return { staff };
 }
 
 /**
- * POST /api/attendance/check-in
- * Body: { staffId, pin }
- * Rejects if this staff member already has an open session (no
- * clockOut yet). Shift/status/lateMinutes are computed once here from
- * the staff's schedule entry for today's day of week — see
- * utils/attendance.ts — and never recalculated afterward.
+ * POST /api/attendance/check-in — for the logged-in staff member.
+ * Rejects if they already have an open session (no clockOut yet).
+ * Shift/status/lateMinutes are computed once here from the staff's
+ * schedule entry for today's day of week — see utils/attendance.ts —
+ * and never recalculated afterward.
  */
 export async function checkIn(req: Request, res: Response) {
   try {
-    const { staffId, pin } = req.body;
-    if (!staffId || !pin) {
-      return res.status(400).json({ message: "staffId and pin are required" });
-    }
-
-    const verified = await verifyStaffPin(staffId, pin);
+    const verified = await loggedInStaff(req);
     if ("error" in verified) {
       return res.status(400).json({ message: verified.error });
     }
     const { staff } = verified;
+    const staffId = staff.id;
 
     const openSession = await prisma.attendanceLog.findFirst({
       where: { staffId, clockOut: null },
@@ -149,23 +153,18 @@ export async function checkIn(req: Request, res: Response) {
 }
 
 /**
- * POST /api/attendance/check-out
- * Body: { staffId, pin }
- * Closes this staff member's most recent open session, computing
- * totalMinutes from clockIn to now.
+ * POST /api/attendance/check-out — for the logged-in staff member.
+ * Closes their most recent open session, computing totalMinutes from
+ * clockIn to now.
  */
 export async function checkOut(req: Request, res: Response) {
   try {
-    const { staffId, pin } = req.body;
-    if (!staffId || !pin) {
-      return res.status(400).json({ message: "staffId and pin are required" });
-    }
-
-    const verified = await verifyStaffPin(staffId, pin);
+    const verified = await loggedInStaff(req);
     if ("error" in verified) {
       return res.status(400).json({ message: verified.error });
     }
     const { staff } = verified;
+    const staffId = staff.id;
 
     const openSession = await prisma.attendanceLog.findFirst({
       where: { staffId, clockOut: null },
@@ -196,24 +195,29 @@ export async function checkOut(req: Request, res: Response) {
 
 /**
  * GET /api/attendance/today-status
- * Cafe-wide (not per-user, since there's no login system): whether
- * *any* staff currently has an open session. Powers the "Today's
- * Status" card — Active/Inactive Session, current shift, and (client
- * computed from startedAt) elapsed time.
+ * The LOGGED-IN staff member's own status: whether they currently have
+ * an open session. Powers the "Today's Status" card and decides whether
+ * the Absen button checks in or out. `linked: false` means the account
+ * has no staff profile, so it can't record attendance at all.
  */
-export async function getTodayStatus(_req: Request, res: Response) {
+export async function getTodayStatus(req: Request, res: Response) {
   try {
+    const staffId = req.auth?.staffId;
+    if (!staffId) {
+      return res.json({ active: false, linked: false });
+    }
     const activeSession = await prisma.attendanceLog.findFirst({
-      where: { clockOut: null },
+      where: { staffId, clockOut: null },
       orderBy: { clockIn: "desc" },
     });
 
     if (!activeSession) {
-      return res.json({ active: false });
+      return res.json({ active: false, linked: true });
     }
 
     res.json({
       active: true,
+      linked: true,
       staffName: activeSession.staffName,
       shift: activeSession.shift,
       status: activeSession.status,
