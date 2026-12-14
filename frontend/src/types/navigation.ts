@@ -44,4 +44,5 @@ export type DatabaseTab =
   | "staff"
   | "attendance"
   | "clean-up-log"
-  | "activity-log";
+  | "activity-log"
+  | "users";

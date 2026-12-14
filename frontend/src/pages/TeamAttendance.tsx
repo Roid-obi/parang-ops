@@ -30,6 +30,7 @@ import {
 import { DatabaseTab } from "../types/navigation";
 import { useDebouncedValue } from "../utils/useDebouncedValue";
 import { useRefreshOnShow } from "../context/PageActivityContext";
+import { useAuth } from "../context/AuthContext";
 
 type LocalTab = "roster" | "history";
 const ROSTER_PAGE_SIZE = 100; // reference screenshot shows an un-paginated grid
@@ -73,6 +74,8 @@ export default function TeamAttendancePage({
   onNavigateTab,
 }: TeamAttendancePageProps) {
   const localTab = initialTab;
+  // Adding staff is the owner's job (POST /api/staff answers 403 otherwise).
+  const canAddStaff = useAuth().user?.role === "OWNER";
   const [addStaffModalOpen, setAddStaffModalOpen] = useState(false);
   const [rosterRefreshSignal, setRosterRefreshSignal] = useState(0);
   // Portal targets for whichever tab is active's own existing search
@@ -104,7 +107,7 @@ export default function TeamAttendancePage({
             <h1 className="text-2xl sm:text-3xl font-bold text-parang-text">
               {localTab === "roster" ? "Team Parang" : "Attendance History"}
             </h1>
-            {localTab === "roster" && (
+            {localTab === "roster" && canAddStaff && (
               <button
                 onClick={() => setAddStaffModalOpen(true)}
                 className="flex items-center gap-2 px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep"
@@ -248,6 +251,7 @@ function RosterTab({
           staff={viewingStaff}
           onClose={() => setViewingStaff(null)}
           onEdit={setEditingStaff}
+          onDeleted={load}
         />
       )}
 
@@ -343,11 +347,14 @@ function HistoryTab({
           <p className="text-xs font-semibold uppercase tracking-wide text-parang-subtle mb-1">
             Current Action
           </p>
-          <h2 className="text-2xl font-bold text-parang-text mb-4">Log Attendance</h2>
+          <h2 className="text-2xl font-bold text-parang-text mb-1">Log Attendance</h2>
+          <p className="text-sm text-parang-subtle mb-4">
+            Absen tercatat atas nama akun yang sedang masuk.
+          </p>
           <div className="grid grid-cols-2 gap-3">
             <button
               onClick={() => setCheckModal("check-in")}
-              className="flex items-center gap-3 px-4 py-3 rounded-lg bg-accent-primary text-white hover:bg-accent-primaryDeep"
+              className="flex min-h-[56px] items-center gap-3 px-4 py-3 rounded-lg bg-accent-primary text-white hover:bg-accent-primaryDeep"
             >
               <LogIn className="w-5 h-5" />
               <span className="text-left">
@@ -357,7 +364,7 @@ function HistoryTab({
             </button>
             <button
               onClick={() => setCheckModal("check-out")}
-              className="flex items-center gap-3 px-4 py-3 rounded-lg border border-parang-outline text-parang-text hover:bg-gray-50"
+              className="flex min-h-[56px] items-center gap-3 px-4 py-3 rounded-lg border border-parang-outline text-parang-text hover:bg-gray-50"
             >
               <LogOut className="w-5 h-5" />
               <span className="text-left">

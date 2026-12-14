@@ -40,7 +40,6 @@ function formToBody(form: NewStaffForm) {
     position: form.position,
     employmentType: form.employmentType,
     photoUrl: form.photoUrl,
-    pin: form.pin,
     schedules: form.schedules.map((s) => ({
       day: s.day,
       startTime: s.startTime,
@@ -58,20 +57,20 @@ export async function createStaff(form: NewStaffForm): Promise<Staff> {
   return handleResponse(res);
 }
 
-/** Deletes the unlocked staff member's OWN account; `pin` is their
- * current PIN, re-typed to confirm. */
-export async function deleteStaff(id: string, pin: string): Promise<void> {
+/** Deletes a staff profile (your own, or anyone's as OWNER) together
+ * with its login account. `password` is the LOGGED-IN user's own
+ * password, re-typed to confirm. */
+export async function deleteStaff(id: string, password: string): Promise<void> {
   const res = await fetch(`${BASE_URL}/${id}`, {
     method: "DELETE",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ pin }),
+    body: JSON.stringify({ password }),
   });
   await handleResponse(res);
 }
 
-/** Saves every field of the Edit Staff form. An empty `pin` keeps the
- * staff member's current PIN; `schedules` replaces the whole Flexible
- * Schedule (an empty list clears it). */
+/** Saves every field of the Edit Staff form; `schedules` replaces the
+ * whole Flexible Schedule (an empty list clears it). */
 export async function updateStaff(id: string, form: NewStaffForm): Promise<Staff> {
   const res = await fetch(`${BASE_URL}/${id}`, {
     method: "PUT",

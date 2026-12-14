@@ -24,6 +24,7 @@ const TABS: readonly DatabaseTab[] = [
   "attendance",
   "clean-up-log",
   "activity-log",
+  "users",
 ];
 
 export function pathForTab(tab: DatabaseTab): string {

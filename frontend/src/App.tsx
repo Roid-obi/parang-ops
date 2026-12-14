@@ -1,11 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
-import PinGate from "./components/PinGate";
+import LoginScreen from "./components/auth/LoginScreen";
+import ForcedPasswordChange from "./components/auth/ForcedPasswordChange";
 import NetworkActivityBar from "./components/NetworkActivityBar";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { PageActivityProvider } from "./context/PageActivityContext";
 import { DatabaseTab } from "./types/navigation";
 import { pathForTab, tabFromPath } from "./utils/tabRoutes";
+import { canOpenTab, homeTabFor } from "./utils/permissions";
 
 /* Each page is its own chunk, so the first load only downloads the
  * page you land on. The rest are fetched in the background once the
@@ -28,6 +30,7 @@ const pageLoaders = {
   UsageLogPage: () => import("./pages/UsageLog"),
   WasteLogPage: () => import("./pages/WasteLog"),
   IngredientMovementReportPage: () => import("./pages/IngredientMovementReport"),
+  UsersPage: () => import("./pages/Users"),
 };
 const SalesLogPage = lazy(pageLoaders.SalesLogPage);
 const EkstraTrackingPage = lazy(pageLoaders.EkstraTrackingPage);
@@ -45,6 +48,7 @@ const DashboardPage = lazy(pageLoaders.DashboardPage);
 const UsageLogPage = lazy(pageLoaders.UsageLogPage);
 const WasteLogPage = lazy(pageLoaders.WasteLogPage);
 const IngredientMovementReportPage = lazy(pageLoaders.IngredientMovementReportPage);
+const UsersPage = lazy(pageLoaders.UsersPage);
 
 function preloadAllPages() {
   Object.values(pageLoaders).forEach((load) => void load());
@@ -58,6 +62,25 @@ function PageFallback() {
   );
 }
 
+/** Login gate: nothing of the app renders (or fetches) until the server
+ * has accepted a username + password, and — for a new or reset account
+ * — the temporary password has been replaced. */
+function AppGate() {
+  const { status, user } = useAuth();
+  if (status === "loading") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-parang-bg">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-accent-primary border-t-transparent" />
+      </div>
+    );
+  }
+  if (status !== "authenticated" || !user) return <LoginScreen />;
+  if (user.mustChangePassword) return <ForcedPasswordChange />;
+  // Keyed by account: a different person logging in on this device
+  // starts from a clean slate, never the previous person's screens.
+  return <AppContent key={user.accountId} />;
+}
+
 function AppContent() {
   // The URL decides which page opens, so a refresh or a shared/bookmarked
   // link lands where it points instead of always on Dashboard.
@@ -66,24 +89,27 @@ function AppContent() {
   );
   const [visitedTabs, setVisitedTabs] = useState<DatabaseTab[]>(() => [activeTab]);
   const scrollByTab = useRef(new Map<DatabaseTab, number>());
-  const { staff, unlock } = useAuth();
+  const { user } = useAuth();
+  const role = user?.role;
 
   useEffect(() => {
-    if (!staff) return;
     const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1500));
     idle(preloadAllPages);
-  }, [staff]);
+  }, []);
 
-  // Locking unmounts every page (PinGate replaces the whole app), so the
-  // next unlock starts from a clean slate rather than the last staff
-  // member's half-filled screens.
+  // A page this role can't open (typed URL, old bookmark, or the default
+  // Dashboard for OPS staff) is swapped for the role's home page. The
+  // server would answer 403 anyway; this just avoids an empty screen.
   useEffect(() => {
-    if (!staff) {
-      setVisitedTabs([activeTab]);
-      scrollByTab.current.clear();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [staff]);
+    if (canOpenTab(role, activeTab)) return;
+    const home = homeTabFor(role);
+    window.history.replaceState(null, "", pathForTab(home));
+    setVisitedTabs((prev) => {
+      const allowed = prev.filter((t) => canOpenTab(role, t));
+      return allowed.includes(home) ? allowed : [...allowed, home];
+    });
+    setActiveTab(home);
+  }, [role, activeTab]);
 
   // The window is the scroll container every page shares, so each kept
   // page's scroll position is saved on leave and put back on return.
@@ -92,12 +118,13 @@ function AppContent() {
   }, [activeTab]);
 
   const showTab = useCallback(
-    (tab: DatabaseTab) => {
+    (requested: DatabaseTab) => {
+      const tab = canOpenTab(role, requested) ? requested : homeTabFor(role);
       scrollByTab.current.set(activeTab, window.scrollY);
       setVisitedTabs((prev) => (prev.includes(tab) ? prev : [...prev, tab]));
       setActiveTab(tab);
     },
-    [activeTab]
+    [activeTab, role]
   );
 
   /** In-app navigation (sidebar, page links): one browser history entry
@@ -129,10 +156,6 @@ function AppContent() {
     }
   }, []);
 
-  if (!staff) {
-    return <PinGate onUnlock={unlock} />;
-  }
-
   return (
     <div className="flex min-h-screen flex-col bg-parang-bg md:flex-row">
       <NetworkActivityBar />
@@ -141,7 +164,7 @@ function AppContent() {
           it shows its data, filters and pagination instantly instead of
           refetching from scratch. Pages refresh themselves quietly on
           return when needed (see useRefreshOnShow). */}
-      {visitedTabs.map((tab) => (
+      {visitedTabs.filter((tab) => canOpenTab(role, tab)).map((tab) => (
         <div key={tab} className={tab === activeTab ? "contents" : "hidden"}>
           <PageActivityProvider value={tab === activeTab}>
             <Suspense fallback={<PageFallback />}>{renderPage(tab, navigate)}</Suspense>
@@ -190,6 +213,8 @@ function renderPage(tab: DatabaseTab, onNavigateTab: (tab: DatabaseTab) => void)
       return <WasteLogPage onNavigateTab={onNavigateTab} />;
     case "ingredient-report":
       return <IngredientMovementReportPage onNavigateTab={onNavigateTab} />;
+    case "users":
+      return <UsersPage onNavigateTab={onNavigateTab} />;
     case "dashboard":
     default:
       return <DashboardPage onNavigateTab={onNavigateTab} />;
@@ -199,7 +224,7 @@ function renderPage(tab: DatabaseTab, onNavigateTab: (tab: DatabaseTab) => void)
 export default function App() {
   return (
     <AuthProvider>
-      <AppContent />
+      <AppGate />
     </AuthProvider>
   );
 }

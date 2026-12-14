@@ -727,20 +727,102 @@ model Staff {
   position       StaffPosition
   employmentType EmploymentType @map("employment_type")
   photoUrl       String         @map("photo_url") // data URL (prototype) — see imageUrl note on RawIngredient
-  /// 4-digit PIN; plain string in this prototype, see README security
-  /// note. Used both to confirm an already-selected identity when
-  /// clocking in/out (attendanceController's verifyStaffPin) AND as
-  /// the app-wide unlock PIN (authController's verifyPin) — the same
-  /// PIN serves both purposes, per explicit direction to keep this
-  /// simple rather than maintaining a second PIN field.
-  pin            String
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
 
   schedules      StaffSchedule[]
   attendanceLogs AttendanceLog[]
+  /// The login for this staff member (username + password), if the
+  /// owner has created one. Attendance is recorded for the staff linked
+  /// to the logged-in account.
+  account        Account?
 
   @@map("staff")
+}
+
+/// Permission level — deliberately separate from StaffPosition (a job
+/// title). Suggested mapping: CEO/COO → OWNER; ACCOUNTING, PURCHASING,
+/// HEAD_INVENTORY → ADMIN; everyone else → OPS. The owner sets it per
+/// account on the Pengguna page.
+enum AccountRole {
+  OWNER
+  ADMIN
+  OPS
+}
+
+/// A username + password login. Created only by an OWNER (Pengguna
+/// page) or by the developer CLI (src/scripts/accountCli.ts) — there is
+/// no self-registration.
+model Account {
+  id                 String      @id @default(uuid())
+  /// Always stored lowercase, so login is case-insensitive.
+  username           String      @unique
+  displayName        String      @map("display_name")
+  /// scrypt hash — see utils/password.ts. Never returned by the API.
+  passwordHash       String      @map("password_hash")
+  role               AccountRole
+  staff              Staff?      @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  staffId            String?     @unique @map("staff_id")
+  /// false = access revoked; every request with an old session is refused.
+  isActive           Boolean     @default(true) @map("is_active")
+  /// Set for new accounts and after a reset: the user must choose their
+  /// own password before using anything else.
+  mustChangePassword Boolean     @default(true) @map("must_change_password")
+  failedAttempts     Int         @default(0) @map("failed_attempts")
+  lockedUntil        DateTime?   @map("locked_until")
+  passwordChangedAt  DateTime    @default(now()) @map("password_changed_at")
+  lastLoginAt        DateTime?   @map("last_login_at")
+  createdAt          DateTime    @default(now()) @map("created_at")
+  updatedAt          DateTime    @updatedAt @map("updated_at")
+
+  sessions Session[]
+
+  @@map("accounts")
+}
+
+/// One logged-in device. The browser holds a random token; only its
+/// SHA-256 hash is stored, so a database leak doesn't hand out sessions.
+model Session {
+  id         String    @id @default(uuid())
+  tokenHash  String    @unique @map("token_hash")
+  account    Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  accountId  String    @map("account_id")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastSeenAt DateTime  @default(now()) @map("last_seen_at")
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  userAgent  String?   @map("user_agent")
+  ip         String?
+
+  @@index([accountId])
+  @@map("sessions")
+}
+
+enum AuthEventType {
+  LOGIN_SUCCESS
+  LOGIN_FAILED
+  ACCOUNT_LOCKED
+  LOGOUT
+  PASSWORD_CHANGED
+  PASSWORD_RESET
+  SESSIONS_REVOKED
+}
+
+/// Append-only login history (no endpoint deletes or edits it). Also
+/// used to rate-limit failed logins per IP.
+model AuthEvent {
+  id        String        @id @default(uuid())
+  type      AuthEventType
+  accountId String?       @map("account_id")
+  username  String
+  actorName String?       @map("actor_name")
+  ip        String?
+  userAgent String?       @map("user_agent")
+  createdAt DateTime      @default(now()) @map("created_at")
+
+  @@index([ip, type, createdAt])
+  @@index([accountId, createdAt])
+  @@map("auth_events")
 }
 
 // One row per working day in a staff member's "Flexible Schedule" —

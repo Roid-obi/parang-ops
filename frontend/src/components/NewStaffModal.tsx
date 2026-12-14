@@ -32,13 +32,10 @@ const EMPTY_FORM: NewStaffForm = {
   position: "",
   employmentType: "",
   photoUrl: "",
-  pin: "",
   schedules: [emptyRow()],
 };
 
-/** Pre-fills the form from an existing staff member for Edit mode. The
- * PIN starts empty — the API never returns it — and stays unchanged
- * unless a new one is typed. */
+/** Pre-fills the form from an existing staff member for Edit mode. */
 function formFromStaff(staff: Staff): NewStaffForm {
   return {
     fullName: staff.fullName,
@@ -46,7 +43,6 @@ function formFromStaff(staff: Staff): NewStaffForm {
     position: staff.position,
     employmentType: staff.employmentType,
     photoUrl: staff.photoUrl,
-    pin: "",
     schedules: staff.schedules.map((s) => ({
       rowId: nextRowId(),
       day: s.day,
@@ -67,6 +63,10 @@ interface NewStaffModalProps {
 export default function NewStaffModal({ staff, onClose, onSaved }: NewStaffModalProps) {
   const isEdit = Boolean(staff);
   const auth = useAuth();
+  // Job title and employment type are the owner's call (the API
+  // enforces this too); everyone else can still edit their own name,
+  // photo and schedule.
+  const canEditJob = auth.user?.role === "OWNER";
   const [form, setForm] = useState<NewStaffForm>(() =>
     staff ? formFromStaff(staff) : EMPTY_FORM
   );
@@ -134,25 +134,15 @@ export default function NewStaffModal({ staff, onClose, onSaved }: NewStaffModal
       setError("Please select an employment type.");
       return;
     }
-    // In Edit mode an empty PIN means "keep the current one".
-    if ((!isEdit || form.pin !== "") && !/^\d{4}$/.test(form.pin)) {
-      setError("PIN must be exactly 4 digits.");
-      return;
-    }
 
     setSubmitting(true);
     setError(null);
     try {
       const saved = staff ? await updateStaff(staff.id, form) : await createStaff(form);
-      // Editing whoever is currently unlocked on this device: refresh
-      // the name/photo shown for them across the app right away.
+      // Editing your own profile: refresh the name/photo shown for you
+      // across the app right away.
       if (auth.staff && auth.staff.id === saved.id) {
-        auth.unlock({
-          id: saved.id,
-          nickname: saved.nickname,
-          fullName: saved.fullName,
-          photoUrl: saved.photoUrl,
-        });
+        auth.refreshUser().catch(() => undefined);
       }
       onSaved(saved);
       onClose();
@@ -248,7 +238,9 @@ export default function NewStaffModal({ staff, onClose, onSaved }: NewStaffModal
             <select
               value={form.position}
               onChange={(e) => updateField("position", e.target.value as StaffPosition)}
-              className="input"
+              disabled={!canEditJob}
+              title={canEditJob ? undefined : "Hanya owner yang bisa mengubah jabatan."}
+              className="input disabled:bg-gray-50 disabled:text-parang-subtle"
             >
               <option value="">Select position...</option>
               {POSITION_GROUPS.map((group) => (
@@ -268,7 +260,9 @@ export default function NewStaffModal({ staff, onClose, onSaved }: NewStaffModal
             <select
               value={form.employmentType}
               onChange={(e) => updateField("employmentType", e.target.value as EmploymentType)}
-              className="input"
+              disabled={!canEditJob}
+              title={canEditJob ? undefined : "Hanya owner yang bisa mengubah status kerja."}
+              className="input disabled:bg-gray-50 disabled:text-parang-subtle"
             >
               <option value="">Select type...</option>
               {(Object.entries(EMPLOYMENT_TYPE_LABELS) as [EmploymentType, string][]).map(
@@ -281,26 +275,12 @@ export default function NewStaffModal({ staff, onClose, onSaved }: NewStaffModal
             </select>
           </Field>
 
-          {/* Security PIN — added beyond the reference screenshot; see README */}
-          <Field
-            label={isEdit ? "Change 4-Digit Security PIN" : "Set 4-Digit Security PIN"}
-            required={!isEdit}
-            hint={
-              isEdit
-                ? "Leave empty to keep the current PIN. Must not match another staff member's PIN."
-                : "Used to verify this staff member's identity during check-in/check-out."
-            }
-          >
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={4}
-              value={form.pin}
-              onChange={(e) => updateField("pin", e.target.value.replace(/[^0-9]/g, ""))}
-              placeholder={isEdit ? "••••" : "e.g., 1234"}
-              className="input tracking-widest font-mono"
-            />
-          </Field>
+          {!isEdit && (
+            <p className="text-sm text-parang-text bg-info-container rounded-md px-3 py-2.5">
+              Login untuk staf ini dibuat terpisah di menu <span className="font-semibold">Pengguna</span>{" "}
+              (username + password sementara).
+            </p>
+          )}
 
           {/* Flexible schedule */}
           <div>

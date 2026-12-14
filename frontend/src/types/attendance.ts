@@ -36,8 +36,11 @@ export interface PaginatedAttendanceLogs {
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
+/** The LOGGED-IN staff member's own attendance right now. */
 export interface TodayStatus {
   active: boolean;
+  /** false: the account has no staff profile, so it can't record attendance. */
+  linked?: boolean;
   staffName?: string;
   shift?: ShiftType;
   status?: AttendanceStatus;

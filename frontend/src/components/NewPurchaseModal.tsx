@@ -78,12 +78,10 @@ export default function NewPurchaseModal({
   const [ingredients, setIngredients] = useState<RawIngredient[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [supplierId, setSupplierId] = useState("");
-  // Purchased By is auto-filled from whichever staff member is
-  // currently unlocked via the app-wide PIN gate (see AuthContext) —
-  // no more manual picker, since the person recording a purchase IS
-  // the logged-in staff member. AuthContext guarantees `staff` is
-  // non-null by the time any page (this modal included) can render —
-  // see App.tsx's PinGate check — so this is safe at initial render.
+  // Purchased By is auto-filled from whoever is logged in (see
+  // AuthContext) — no manual picker, since the person recording a
+  // purchase IS the logged-in user. App.tsx's login gate guarantees
+  // `staff` is non-null before any page (this modal included) renders.
   const [form, setForm] = useState<NewPurchaseForm>(() => ({
     ...EMPTY_FORM,
     purchasedBy: staff?.nickname ?? "",
