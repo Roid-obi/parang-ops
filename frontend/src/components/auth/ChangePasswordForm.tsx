@@ -82,21 +82,19 @@ export default function ChangePasswordForm({ forced, onDone, onCancel }: ChangeP
         invalid={confirm.length > 0 && confirm !== next}
       />
 
-      <div className="min-h-[1.5rem]">
-        {error && (
-          <p role="alert" className="text-sm font-medium text-red-700">
-            {error}
-          </p>
-        )}
-      </div>
+      {error && (
+        <p role="alert" className="text-sm font-medium text-red-700">
+          {error}
+        </p>
+      )}
 
-      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+      <div className="flex justify-center gap-3 pt-2">
         {onCancel && (
           <button
             type="button"
             onClick={onCancel}
             disabled={submitting}
-            className="h-12 rounded-lg border-2 border-[#1D1202]/30 px-5 text-base font-semibold text-[#1D1202] hover:bg-gray-50"
+            className="h-12 rounded-lg border-2 border-[#1D1202]/30 px-4 text-base font-semibold text-[#1D1202] hover:bg-gray-50 disabled:opacity-60"
           >
             Batal
           </button>
@@ -104,9 +102,11 @@ export default function ChangePasswordForm({ forced, onDone, onCancel }: ChangeP
         <button
           type="submit"
           disabled={submitting}
-          className="h-12 rounded-lg bg-[#1D1202] px-6 text-base font-bold text-white hover:bg-[#3a2a12] disabled:opacity-60 sm:min-w-[12rem]"
+          className={`h-12 whitespace-nowrap rounded-lg bg-[#1D1202] text-base font-bold text-white hover:bg-[#3a2a12] disabled:opacity-60 ${
+            onCancel ? "flex-1 px-3" : "px-8"
+          }`}
         >
-          {submitting ? "Menyimpan…" : "Simpan password baru"}
+          {submitting ? "Menyimpan…" : "Simpan password"}
         </button>
       </div>
     </form>

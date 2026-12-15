@@ -8,8 +8,8 @@ import ChangePasswordForm from "./ChangePasswordForm";
 export default function ForcedPasswordChange() {
   const { user, logout } = useAuth();
   return (
-    <AuthLayout>
-      <h1 className="text-2xl font-bold leading-tight sm:text-3xl" style={{ color: INK }}>
+    <AuthLayout onBack={() => void logout()} backLabel="Keluar">
+      <h1 className="text-2xl font-bold leading-tight" style={{ color: INK }}>
         Buat password Anda sendiri
       </h1>
       <p className="mt-2 text-base" style={{ color: INK }}>
@@ -19,14 +19,6 @@ export default function ForcedPasswordChange() {
       <div className="mt-6">
         <ChangePasswordForm forced />
       </div>
-      <button
-        type="button"
-        onClick={() => void logout()}
-        className="mt-4 h-12 w-full rounded-lg text-base font-semibold underline"
-        style={{ color: INK }}
-      >
-        Keluar
-      </button>
     </AuthLayout>
   );
 }
