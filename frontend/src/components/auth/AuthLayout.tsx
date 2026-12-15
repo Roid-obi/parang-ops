@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import { BREAKPOINTS, useMediaQuery } from "../../hooks/useMediaQuery";
 
 /** Every size here is in design pixels measured off the 1920×1080
@@ -14,7 +15,17 @@ export const INK = "#1D1202";
  * the form. On phones the card fills the screen. Shared by the login
  * screen and the forced "change your temporary password" screen.
  */
-export default function AuthLayout({ children }: { children: React.ReactNode }) {
+export default function AuthLayout({
+  children,
+  onBack,
+  backLabel = "Kembali",
+}: {
+  children: React.ReactNode;
+  /** Shows a left arrow in the card's top-left corner. */
+  onBack?: () => void;
+  /** What the arrow does, for screen readers and the hover tooltip. */
+  backLabel?: string;
+}) {
   const compact = !useMediaQuery(BREAKPOINTS.md);
 
   return (
@@ -69,7 +80,22 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           boxShadow: compact ? "none" : "0 0 80px rgba(29, 18, 2, 0.14)",
         }}
       >
-        <div className="flex min-h-full flex-col items-center justify-center px-6 py-10" style={{ color: INK }}>
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={backLabel}
+            title={backLabel}
+            className="absolute left-3 top-8 flex h-14 w-14 items-center justify-center rounded-full hover:bg-[#1D1202]/5"
+            style={{ color: INK }}
+          >
+            <ArrowLeft className="h-9 w-9" />
+          </button>
+        )}
+        <div
+          className={`flex min-h-full flex-col items-center justify-center px-6 ${onBack ? "py-24" : "py-10"}`}
+          style={{ color: INK }}
+        >
           <div className="w-full max-w-sm">{children}</div>
         </div>
       </div>
