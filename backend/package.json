@@ -11,7 +11,11 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev --name init",
     "prisma:studio": "prisma studio",
-    "account:build": "tsc"
+    "account:build": "tsc",
+    "dev:test": "node scripts/with-test-env.js dev",
+    "test:db:status": "node scripts/with-test-env.js status",
+    "test:db:migrate": "node scripts/with-test-env.js migrate",
+    "test:db:studio": "node scripts/with-test-env.js studio"
   },
   "dependencies": {
     "@prisma/client": "^5.20.0",

@@ -5,6 +5,7 @@ node_modules/
 .env
 .env.*.local
 .env.backup
+.env.test
 
 # Python
 __pycache__/
