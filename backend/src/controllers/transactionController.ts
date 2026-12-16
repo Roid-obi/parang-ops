@@ -24,6 +24,7 @@ function serializeTransaction(t: any) {
     paymentMethod: t.paymentMethod,
     wasteReason: t.wasteReason,
     notes: t.notes,
+    recordedBy: t.recordedBy,
     stockLowFlag: t.stockLowFlag,
     createdAt: t.createdAt,
   };
@@ -130,8 +131,8 @@ export async function createTransaction(req: Request, res: Response) {
         message: `category must be one of ${VALID_CATEGORIES.join(", ")}`,
       });
     }
-    if (!menuId || !quantity || Number(quantity) <= 0) {
-      return res.status(400).json({ message: "menuId and a positive quantity are required" });
+    if (!menuId || !Number.isInteger(Number(quantity)) || Number(quantity) <= 0) {
+      return res.status(400).json({ message: "menuId and a whole, positive quantity are required" });
     }
     if (category === "SALE") {
       if (!paymentMethod || !VALID_PAYMENT_METHODS.includes(paymentMethod)) {
@@ -178,6 +179,7 @@ export async function createTransaction(req: Request, res: Response) {
           paymentMethod: category === "SALE" ? paymentMethod : null,
           wasteReason: category === "WASTE" ? wasteReason : null,
           notes: notes || null,
+          recordedBy: req.actorName ?? null,
           stockLowFlag,
           ingredients: { create: transactionIngredientRows(breakdown) },
         },

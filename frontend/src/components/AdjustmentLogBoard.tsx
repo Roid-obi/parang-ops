@@ -6,6 +6,8 @@ import ExportMenu from "./ExportMenu";
 import { DatabaseTab } from "../types/navigation";
 import { InventoryAdjustment, AdjustmentCategory } from "../types/inventoryAdjustment";
 import { wasteReasonLabel } from "../types/waste";
+import { Transaction } from "../types/transaction";
+import { fetchWastedProducts } from "../api/transactions";
 import { fetchAdjustments, deleteAdjustment } from "../api/inventoryAdjustments";
 import { exportToExcel, exportToPdf, ExportColumn } from "../utils/exportTable";
 import NewAdjustmentModal from "./NewAdjustmentModal";
@@ -54,21 +56,72 @@ function getItemNameAndUnit(adj: InventoryAdjustment) {
 }
 
 /** Waste: "Tumpah: kena senggol". Usage only has a note. */
-function getReason(adj: InventoryAdjustment) {
-  if (adj.category === "USAGE") return adj.reason ?? "";
-  return [wasteReasonLabel(adj.wasteReason), adj.reason].filter(Boolean).join(": ");
+function getReason(label: string | null, note: string | null) {
+  return [label, note].filter(Boolean).join(": ");
 }
 
-function toExportRow(item: InventoryAdjustment) {
-  const { name, unit } = getItemNameAndUnit(item);
+interface LogRow {
+  id: string;
+  createdAt: string;
+  name: string;
+  itemType: string;
+  quantity: number;
+  unit: string;
+  cost: number;
+  reason: string;
+  recordedBy: string;
+  /** Finished products are transactions, which are never deleted. */
+  canDelete: boolean;
+}
+
+function adjustmentRow(adj: InventoryAdjustment): LogRow {
   return {
-    date: new Date(item.createdAt).toLocaleString("en-GB"),
-    itemName: name,
-    itemType: item.itemType,
-    quantity: `${item.quantity} ${unit}`,
-    cost: formatCurrency(item.cost),
-    reason: getReason(item) || "—",
-    recordedBy: item.recordedBy,
+    ...getItemNameAndUnit(adj),
+    id: adj.id,
+    createdAt: adj.createdAt,
+    itemType: adj.itemType,
+    quantity: adj.quantity,
+    cost: adj.cost,
+    reason: getReason(adj.category === "USAGE" ? null : wasteReasonLabel(adj.wasteReason), adj.reason),
+    recordedBy: adj.recordedBy,
+    canDelete: true,
+  };
+}
+
+function productRow(transaction: Transaction): LogRow {
+  return {
+    id: transaction.id,
+    createdAt: transaction.createdAt,
+    name: transaction.menuName,
+    itemType: "PRODUK JADI",
+    quantity: transaction.quantity,
+    unit: "porsi",
+    cost: transaction.cogsAmount,
+    reason: getReason(wasteReasonLabel(transaction.wasteReason), transaction.notes),
+    recordedBy: transaction.recordedBy ?? "—",
+    canDelete: false,
+  };
+}
+
+async function fetchRows(category: AdjustmentCategory): Promise<LogRow[]> {
+  const [adjustments, products] = await Promise.all([
+    fetchAdjustments(category),
+    category === "WASTE" ? fetchWastedProducts() : [],
+  ]);
+  return [...adjustments.map(adjustmentRow), ...products.map(productRow)].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt)
+  );
+}
+
+function toExportRow(row: LogRow) {
+  return {
+    date: new Date(row.createdAt).toLocaleString("en-GB"),
+    itemName: row.name,
+    itemType: row.itemType,
+    quantity: `${row.quantity} ${row.unit}`,
+    cost: formatCurrency(row.cost),
+    reason: row.reason || "—",
+    recordedBy: row.recordedBy,
   };
 }
 
@@ -79,7 +132,7 @@ interface AdjustmentLogBoardProps {
 }
 
 export default function AdjustmentLogBoard({ category, activePage, onNavigateTab }: AdjustmentLogBoardProps) {
-  const [items, setItems] = useState<InventoryAdjustment[]>([]);
+  const [items, setItems] = useState<LogRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [year, setYear] = useState(new Date().getFullYear());
@@ -91,8 +144,7 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
   const load = async () => {
     setLoading(true);
     try {
-      const data = await fetchAdjustments(category);
-      setItems(data);
+      setItems(await fetchRows(category));
     } catch (err) {
       console.error(`Failed to load ${title}:`, err);
     } finally {
@@ -109,8 +161,7 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
     const q = search.trim().toLowerCase();
     const range = periodRange(year, month);
     return items.filter((item) => {
-      const { name } = getItemNameAndUnit(item);
-      if (q && !name.toLowerCase().includes(q) && !getReason(item).toLowerCase().includes(q)) {
+      if (q && !item.name.toLowerCase().includes(q) && !item.reason.toLowerCase().includes(q)) {
         return false;
       }
       if (range) {
@@ -207,30 +258,29 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
                 </tr>
               </thead>
               <tbody className="divide-y divide-parang-outline">
-                {visible.map(item => {
-                  const { name, unit } = getItemNameAndUnit(item);
-                  return (
-                    <tr key={item.id} className="hover:bg-gray-50">
-                      <td className="px-5 py-3 text-sm text-parang-neutral">
-                        {new Date(item.createdAt).toLocaleDateString("en-GB")}
-                      </td>
-                      <td className="px-5 py-3 text-sm">
-                        <div className="font-medium text-parang-text">{name}</div>
-                        <div className="text-xs text-parang-subtle mt-0.5">{item.itemType}</div>
-                      </td>
-                      <td className="px-5 py-3 text-sm font-medium text-parang-text">
-                        {item.quantity} {unit}
-                      </td>
-                      <td className="px-5 py-3 text-sm font-medium text-status-error">
-                        {formatCurrency(item.cost)}
-                      </td>
-                      <td className="px-5 py-3 text-sm text-parang-neutral max-w-[200px] truncate" title={getReason(item)}>
-                        {getReason(item) || "—"}
-                      </td>
-                      <td className="px-5 py-3 text-sm text-parang-neutral">
-                        {item.recordedBy}
-                      </td>
-                      <td className="px-5 py-3 text-right">
+                {visible.map(item => (
+                  <tr key={item.id} className="hover:bg-gray-50">
+                    <td className="px-5 py-3 text-sm text-parang-neutral">
+                      {new Date(item.createdAt).toLocaleDateString("en-GB")}
+                    </td>
+                    <td className="px-5 py-3 text-sm">
+                      <div className="font-medium text-parang-text">{item.name}</div>
+                      <div className="text-xs text-parang-subtle mt-0.5">{item.itemType}</div>
+                    </td>
+                    <td className="px-5 py-3 text-sm font-medium text-parang-text">
+                      {item.quantity} {item.unit}
+                    </td>
+                    <td className="px-5 py-3 text-sm font-medium text-status-error">
+                      {formatCurrency(item.cost)}
+                    </td>
+                    <td className="px-5 py-3 text-sm text-parang-neutral max-w-[200px] truncate" title={item.reason}>
+                      {item.reason || "—"}
+                    </td>
+                    <td className="px-5 py-3 text-sm text-parang-neutral">
+                      {item.recordedBy}
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      {item.canDelete && (
                         <button
                           type="button"
                           onClick={() => handleDelete(item.id)}
@@ -239,10 +289,10 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                      )}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
             </div>

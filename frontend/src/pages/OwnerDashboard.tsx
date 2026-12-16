@@ -3,6 +3,8 @@ import TopBar from "../components/TopBar";
 import NewPurchaseModal from "../components/NewPurchaseModal";
 import { BigNumber, Card, DetailRow, PendingCard } from "../components/ownerDashboard/Card";
 import ComplianceList from "../components/ownerDashboard/ComplianceList";
+import IdleStockCard from "../components/ownerDashboard/IdleStockCard";
+import PriceIncreaseCard from "../components/ownerDashboard/PriceIncreaseCard";
 import RankedBars from "../components/ownerDashboard/RankedBars";
 import RestockList from "../components/ownerDashboard/RestockList";
 import WasteCard from "../components/ownerDashboard/WasteCard";
@@ -299,15 +301,13 @@ function Cards({ data, onPurchase }: CardsProps) {
       </div>
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
-        <PendingCard
-          title="Kenaikan Harga Beli"
-          question="Bahan mana yang makin mahal?"
-          waitingFor="dikerjakan di Tahap 2"
-        />
-        <PendingCard
-          title="Persediaan Tidak Bergerak"
-          question="Barang apa yang diam di gudang?"
-          waitingFor="dikerjakan di Tahap 2"
+        <PriceIncreaseCard priceIncreases={data.priceIncreases} period={period} />
+        <IdleStockCard
+          idleStock={data.idleStock}
+          usageComplete={
+            compliance.find((check) => check.key === "salesImport")?.status === "SESUAI"
+          }
+          note={today}
         />
         <WasteCard waste={data.waste} purchaseTotal={purchases.total} period={period} />
       </div>

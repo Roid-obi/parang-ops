@@ -33,8 +33,8 @@ export interface ComplianceCheck {
 export interface OwnerDashboard {
   /** "YYYY-MM" */
   month: string;
-  /** When "now" figures were read: the restock list always, the inventory
-   * value unless `inventoryBasis` is MONTH_END. */
+  /** When "now" figures were read: the restock list and idle stock
+   * always, the inventory value unless `inventoryBasis` is MONTH_END. */
   asOf: string;
   purchases: {
     total: number;
@@ -61,6 +61,24 @@ export interface OwnerDashboard {
       reasons: (WasteReason | null)[];
     }[];
   };
+  priceIncreases: {
+    /** Items bought this month that also have an earlier purchase. */
+    comparedCount: number;
+    /** Over 5% more expensive than the purchase before, steepest first. */
+    items: {
+      id: string;
+      name: string;
+      /** Prices are Rp per `priceUnit`. */
+      previousPrice: number;
+      latestPrice: number;
+      priceUnit: string;
+      previousAt: string;
+      latestAt: string;
+      /** 0.06 = 6% more expensive. */
+      increase: number;
+      menus: string[];
+    }[];
+  };
   inventory: {
     value: { raw: number; repacked: number; prepared: number; total: number };
     byCategory: { name: string; inventoryType: string; total: number }[];
@@ -71,5 +89,22 @@ export interface OwnerDashboard {
   /** The last count that covered every item. */
   lastOpname: { countedAt: string; daysAgo: number } | null;
   restock: RestockItem[];
+  /** Goods on hand that weren't used for 30 days, most valuable first. */
+  idleStock: {
+    total: number;
+    items: {
+      itemType: "RAW" | "PACKED" | "PREPARED";
+      id: string;
+      name: string;
+      stock: number;
+      unit: string;
+      value: number;
+      since: string;
+      /** What happened on `since`. RECORDED = found by a stock
+       * correction, never bought or used since. */
+      sinceEvent: "USED" | "RECEIVED" | "RECORDED";
+      idleDays: number;
+    }[];
+  };
   compliance: ComplianceCheck[];
 }

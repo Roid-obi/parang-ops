@@ -644,6 +644,8 @@ model Transaction {
   /// Required for new WASTE rows; null on older ones and other categories.
   wasteReason       WasteReason?        @map("waste_reason")
   notes             String?
+  /// Who entered it by hand; null on older rows and imported sales.
+  recordedBy        String?             @map("recorded_by")
   stockLowFlag      Boolean             @default(false) @map("stock_low_flag") // true if this transaction pushed any consumed ingredient into LOW_STOCK/EXPIRED
   createdAt         DateTime            @default(now()) @map("created_at")
 

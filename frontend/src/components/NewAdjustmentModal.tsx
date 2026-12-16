@@ -4,10 +4,16 @@ import { useAuth } from "../context/AuthContext";
 import { AdjustmentCategory, InventoryItemType, CreateAdjustmentParams } from "../types/inventoryAdjustment";
 import { WASTE_REASON_OPTIONS, WasteReason } from "../types/waste";
 import { createAdjustment } from "../api/inventoryAdjustments";
+import { fetchAllMenus } from "../api/menus";
+import { createTransaction } from "../api/transactions";
 import { fetchAllIngredients } from "../api/ingredients";
 import { fetchAllPackedStocks } from "../api/packedStock";
 import { fetchLoggedPrepStock } from "../api/preparedIngredients";
 import { getAlternativeUnits, convertUnit } from "../utils/unitConversion";
+
+/** A finished product isn't stock itself: wasting one takes its recipe's
+ * ingredients out, the same way a sale does. */
+type WastableType = InventoryItemType | "PRODUCT";
 
 interface Props {
   category: AdjustmentCategory;
@@ -21,7 +27,8 @@ interface Props {
  * backend converts it back (packs × weightPerPack). Used both for the
  * dropdown's own "X available" hint and for the selected item's stock
  * check. */
-function getItemAvailability(itemType: InventoryItemType, item: any): { quantity: number; unit: string } {
+function getItemAvailability(itemType: WastableType, item: any): { quantity: number | undefined; unit: string } {
+  if (itemType === "PRODUCT") return { quantity: undefined, unit: "porsi" };
   if (itemType === "PACKED") {
     return { quantity: item.stok * item.weightPerPack, unit: item.weightUnit };
   }
@@ -36,7 +43,7 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
   const { staff } = useAuth();
   const [saving, setSaving] = useState(false);
   
-  const [itemType, setItemType] = useState<InventoryItemType>("RAW");
+  const [itemType, setItemType] = useState<WastableType>("RAW");
   const [itemId, setItemId] = useState("");
   const [quantity, setQuantity] = useState("");
   const [inputUnit, setInputUnit] = useState("");
@@ -48,21 +55,24 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
   const [rawItems, setRawItems] = useState<any[]>([]);
   const [packedItems, setPackedItems] = useState<any[]>([]);
   const [prepItems, setPrepItems] = useState<any[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
 
   useEffect(() => {
     fetchAllIngredients().then(setRawItems).catch(() => {});
     fetchAllPackedStocks().then(setPackedItems).catch(() => {});
     fetchLoggedPrepStock().then(setPrepItems).catch(() => {});
-  }, []);
+    if (isWaste) fetchAllMenus().then(setProducts).catch(() => {});
+  }, [isWaste]);
 
   const activePool = itemType === "RAW" ? rawItems
     : itemType === "PACKED" ? packedItems
+    : itemType === "PRODUCT" ? products
     : prepItems;
 
   const selectedItem = activePool.find(i => i.id === itemId);
   const { quantity: availableQuantity, unit: unitLabel } = selectedItem
     ? getItemAvailability(itemType, selectedItem)
-    : { quantity: undefined as number | undefined, unit: "" };
+    : { quantity: undefined, unit: "" };
 
   // Every unit this item's quantity can be typed in — its own unit
   // first, then any simple metric equivalent (kg<->gram, L<->mL) — so
@@ -103,8 +113,26 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
       return window.alert("Alasan Lainnya wajib disertai catatan.");
     }
 
+    if (itemType === "PRODUCT" && !Number.isInteger(quantityInNativeUnit)) {
+      return window.alert("Jumlah produk jadi harus bilangan bulat.");
+    }
+
     setSaving(true);
     try {
+      if (itemType === "PRODUCT") {
+        await createTransaction({
+          category: "WASTE",
+          menuId: itemId,
+          quantity,
+          price: "",
+          paymentMethod: "",
+          wasteReason,
+          notes: reason.trim(),
+        });
+        onSaved();
+        onClose();
+        return;
+      }
       const payload: CreateAdjustmentParams = {
         category,
         itemType,
@@ -141,7 +169,7 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
               <select 
                 value={itemType} 
                 onChange={(e) => {
-                  setItemType(e.target.value as InventoryItemType);
+                  setItemType(e.target.value as WastableType);
                   setItemId("");
                 }} 
                 className="input"
@@ -149,6 +177,7 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
                 <option value="RAW">Raw Ingredient</option>
                 <option value="PACKED">Packed Stock</option>
                 <option value="PREPARED">Prepared Ingredient</option>
+                {isWaste && <option value="PRODUCT">Produk jadi (menu)</option>}
               </select>
             </label>
 
@@ -157,11 +186,12 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
               <select value={itemId} onChange={(e) => setItemId(e.target.value)} className="input" required>
                 <option value="">-- Choose Item --</option>
                 {activePool.map(i => {
-                  const name = itemType === "RAW" ? i.namaBahan : itemType === "PACKED" ? i.packName : i.name;
+                  const name = itemType === "RAW" ? i.namaBahan : itemType === "PACKED" ? i.packName : itemType === "PRODUCT" ? i.menuName : i.name;
                   const { quantity: avail, unit } = getItemAvailability(itemType, i);
                   return (
                     <option key={i.id} value={i.id}>
-                      {name} — {formatQty(avail)} {unit} tersedia
+                      {name}
+                      {avail !== undefined && ` — ${formatQty(avail)} ${unit} tersedia`}
                     </option>
                   );
                 })}
@@ -206,6 +236,12 @@ export default function NewAdjustmentModal({ category, onClose, onSaved }: Props
             {selectedItem && availableQuantity !== undefined && (
               <p className="mt-1 text-xs text-parang-subtle">
                 Available: {formatQty(availableQuantity)} {unitLabel}
+              </p>
+            )}
+            {itemType === "PRODUCT" && (
+              <p className="mt-1 text-xs text-parang-subtle">
+                Bahan di resepnya ikut dikurangi dari stok. Periksa dulu sebelum menyimpan, catatan
+                produk jadi tidak bisa dihapus.
               </p>
             )}
           </label>

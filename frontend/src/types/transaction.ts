@@ -17,6 +17,8 @@ export interface Transaction {
   paymentMethod: PaymentMethod | null;
   wasteReason: WasteReason | null;
   notes: string | null;
+  /** Null on older rows and imported sales. */
+  recordedBy: string | null;
   stockLowFlag: boolean;
   createdAt: string;
 }

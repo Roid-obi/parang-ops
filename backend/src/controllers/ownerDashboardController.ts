@@ -1,6 +1,8 @@
 import { Request, Response } from "express";
 import { getAdminCompliance } from "../services/adminCompliance";
 import { getInventoryForMonth } from "../services/inventoryHistory";
+import { getIdleStock } from "../services/idleStock";
+import { getPriceIncreases } from "../services/priceIncreases";
 import { getPurchaseTotals } from "../services/purchaseTotals";
 import { getRestockList } from "../services/restockList";
 import { getLastCompleteOpname } from "../services/stockOpname";
@@ -12,10 +14,10 @@ const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 /**
  * GET /api/owner-dashboard?month=YYYY-MM — OWNER only
  *
- * Every card of Dashboard Owner that has data today. Purchases, waste,
- * invoice numbers and inventory value follow `month` (default: this month
- * in Jakarta); `inventoryBasis` says which moment the value is for. The
- * restock list is always as of now.
+ * Every card of Dashboard Owner that has data today. Purchases, price
+ * increases, waste, invoice numbers and inventory value follow `month`
+ * (default: this month in Jakarta); `inventoryBasis` says which moment the
+ * value is for. The restock list and idle stock are always as of now.
  */
 export async function getOwnerDashboard(req: Request, res: Response) {
   try {
@@ -26,12 +28,23 @@ export async function getOwnerDashboard(req: Request, res: Response) {
     const { from, to } = jakartaMonthRange(month);
     const previous = jakartaMonthRange(shiftMonth(month, -1));
 
-    const [purchases, previousPurchases, waste, inventory, restock, lastOpname] = await Promise.all([
+    const [
+      purchases,
+      previousPurchases,
+      waste,
+      priceIncreases,
+      inventory,
+      restock,
+      idleStock,
+      lastOpname,
+    ] = await Promise.all([
       getPurchaseTotals(from, to),
       getPurchaseTotals(previous.from, previous.to),
       getWasteTotals(from, to),
+      getPriceIncreases(from, to),
       getInventoryForMonth(month),
       getRestockList(),
+      getIdleStock(),
       getLastCompleteOpname(),
     ]);
     const compliance = await getAdminCompliance(purchases, waste.count, lastOpname);
@@ -45,10 +58,12 @@ export async function getOwnerDashboard(req: Request, res: Response) {
         transactionCount: previousPurchases.transactionCount,
       },
       waste,
+      priceIncreases,
       inventory: inventory.breakdown,
       inventoryBasis: inventory.basis,
       lastOpname,
       restock,
+      idleStock,
       compliance,
     });
   } catch (error) {
