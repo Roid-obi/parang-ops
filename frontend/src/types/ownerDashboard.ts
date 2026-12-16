@@ -30,6 +30,33 @@ export interface ComplianceCheck {
   detail: string;
 }
 
+/** HPP between the two stock counts closest to the start and end of the
+ * month. */
+export type MaterialUsage =
+  | {
+      ready: false;
+      /** The one complete count there is so far. Null = none. */
+      firstCountedAt: string | null;
+    }
+  | {
+      ready: true;
+      opening: { countedAt: string; value: number };
+      closing: { countedAt: string; value: number };
+      purchases: number;
+      /** opening + purchases - closing */
+      actual: number;
+      unpricedItemCount: number;
+      /** Null = no sales import falls between the two counts. The counts
+       * below each make `cost` too low. */
+      theoretical: {
+        cost: number;
+        revenue: number;
+        unmappedCount: number;
+        unpricedCount: number;
+      } | null;
+      daysWithoutImport: number;
+    };
+
 export interface OwnerDashboard {
   /** "YYYY-MM" */
   month: string;
@@ -61,6 +88,7 @@ export interface OwnerDashboard {
       reasons: (WasteReason | null)[];
     }[];
   };
+  materialUsage: MaterialUsage;
   priceIncreases: {
     /** Items bought this month that also have an earlier purchase. */
     comparedCount: number;

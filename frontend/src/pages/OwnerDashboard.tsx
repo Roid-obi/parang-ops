@@ -4,6 +4,7 @@ import NewPurchaseModal from "../components/NewPurchaseModal";
 import { BigNumber, Card, DetailRow, PendingCard } from "../components/ownerDashboard/Card";
 import ComplianceList from "../components/ownerDashboard/ComplianceList";
 import IdleStockCard from "../components/ownerDashboard/IdleStockCard";
+import MaterialUsageCards from "../components/ownerDashboard/MaterialUsageCards";
 import PriceIncreaseCard from "../components/ownerDashboard/PriceIncreaseCard";
 import RankedBars from "../components/ownerDashboard/RankedBars";
 import RestockList from "../components/ownerDashboard/RestockList";
@@ -251,17 +252,8 @@ function Cards({ data, onPurchase }: CardsProps) {
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <PendingCard
-          title="Pemakaian Bahan (HPP Aktual)"
-          question="Berapa bahan yang benar-benar terpakai?"
-          waitingFor="setelah stok opname awal dan akhir bulan"
-        />
-        <PendingCard
-          title="HPP Teoritis vs Aktual"
-          question="Ada kebocoran atau tidak?"
-          waitingFor="setelah stok opname dan impor penjualan rutin"
-        />
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
+        <MaterialUsageCards usage={data.materialUsage} />
         <PendingCard
           title="Food Cost %"
           question="Berapa persen omzet habis untuk bahan?"

@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { getAdminCompliance } from "../services/adminCompliance";
 import { getInventoryForMonth } from "../services/inventoryHistory";
 import { getIdleStock } from "../services/idleStock";
+import { getMaterialUsage } from "../services/materialUsage";
 import { getPriceIncreases } from "../services/priceIncreases";
 import { getPurchaseTotals } from "../services/purchaseTotals";
 import { getRestockList } from "../services/restockList";
@@ -33,6 +34,7 @@ export async function getOwnerDashboard(req: Request, res: Response) {
       previousPurchases,
       waste,
       priceIncreases,
+      materialUsage,
       inventory,
       restock,
       idleStock,
@@ -42,6 +44,7 @@ export async function getOwnerDashboard(req: Request, res: Response) {
       getPurchaseTotals(previous.from, previous.to),
       getWasteTotals(from, to),
       getPriceIncreases(from, to),
+      getMaterialUsage(from, to),
       getInventoryForMonth(month),
       getRestockList(),
       getIdleStock(),
@@ -59,6 +62,7 @@ export async function getOwnerDashboard(req: Request, res: Response) {
       },
       waste,
       priceIncreases,
+      materialUsage,
       inventory: inventory.breakdown,
       inventoryBasis: inventory.basis,
       lastOpname,
