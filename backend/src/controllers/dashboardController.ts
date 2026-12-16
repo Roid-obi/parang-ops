@@ -2,7 +2,8 @@ import { Request, Response } from "express";
 import prisma from "../prismaClient";
 import { percentDelta } from "../utils/analyticsPeriod";
 import { comparableLowStockThreshold, deriveStockTier } from "../utils/stockStatus";
-import { unitCostOf } from "../utils/recipeCost";
+import { getInventoryValue } from "../services/inventoryValue";
+import { getPurchaseTotals } from "../services/purchaseTotals";
 import { buildProductIndex, resolveProductsForRows, ProductIndex } from "./salesImportController";
 import { productNameKey } from "../utils/productName";
 
@@ -173,7 +174,9 @@ export async function getDashboard(req: Request, res: Response) {
       salesRows,
       previousSalesRows,
       ingredients,
-      purchases,
+      purchaseTotals,
+      latestPurchases,
+      inventoryValue,
       prepLogs,
       recentImports,
       counts,
@@ -182,15 +185,14 @@ export async function getDashboard(req: Request, res: Response) {
     ] = await Promise.all([
       loadSalesRows(from, to, productIndex),
       loadSalesRows(previousFrom, previousTo, productIndex),
-      // One read of Stock List serves Stock Alerts, Inventory Summary and
-      // the Low Stock Watchlist — the spec's "avoid duplicated queries".
+      // One read of Stock List serves Stock Alerts and the Low Stock
+      // Watchlist — the spec's "avoid duplicated queries".
       prisma.rawIngredient.findMany({
         select: {
           id: true,
           namaBahan: true,
           stok: true,
           satuan: true,
-          hargaBeli: true,
           lowStockThreshold: true,
           lowStockThresholdUnit: true,
           planningUnit: true,
@@ -200,19 +202,21 @@ export async function getDashboard(req: Request, res: Response) {
           supplierLinks: { select: { supplier: { select: { id: true, supplierName: true } } } },
         },
       }),
+      getPurchaseTotals(from, to),
       prisma.purchase.findMany({
         where: { purchasedAt: { gte: from, lte: to } },
         include: {
           items: {
             select: {
               quantity: true,
-              pricePerUnit: true,
               rawIngredient: { select: { namaBahan: true, satuan: true } },
             },
           },
         },
         orderBy: { purchasedAt: "desc" },
+        take: 5,
       }),
+      getInventoryValue(),
       prisma.preparationLog.findMany({
         where: { createdAt: { gte: from, lte: to } },
         select: {
@@ -322,14 +326,7 @@ export async function getDashboard(req: Request, res: Response) {
     /* --- Section 3 — Inventory Flow (Sankey) ----------------------- */
 
     // Suppliers → Stock Purchase: the real spend per supplier name.
-    const spendBySupplier = new Map<string, number>();
-    for (const purchase of purchases) {
-      spendBySupplier.set(
-        purchase.supplier,
-        (spendBySupplier.get(purchase.supplier) ?? 0) + purchase.totalPrice
-      );
-    }
-    const purchaseTotal = [...spendBySupplier.values()].reduce((a, b) => a + b, 0);
+    const purchaseTotal = purchaseTotals.total;
 
     // Product Category → HPP / Gross Profit: real, straight off the
     // resolved sales rows. Rows whose product has no category (or no
@@ -358,7 +355,7 @@ export async function getDashboard(req: Request, res: Response) {
     const nodes: SankeyNode[] = [];
     const links: { source: string; target: string; value: number }[] = [];
 
-    for (const [name, value] of spendBySupplier) {
+    for (const { supplier: name, total: value } of purchaseTotals.bySupplier) {
       if (value <= 0) continue;
       const id = `supplier:${name}`;
       nodes.push({ id, name, column: 0 });
@@ -401,11 +398,6 @@ export async function getDashboard(req: Request, res: Response) {
     const [categoryCount, stockItemCount, repackCount, prepItemCount, productCount, supplierCount] =
       counts;
 
-    // SUM(current_stock × average_cost) — `unitCostOf` IS the item's
-    // weighted-average cost basis (Products and Repacked Stock cost
-    // against the very same function).
-    const inventoryValue = ingredients.reduce((sum, item) => sum + item.stok * unitCostOf(item), 0);
-
     /* --- Section 6 — Low Stock Watchlist --------------------------- */
 
     // Stock levels are current-state, not history, so the watchlist is
@@ -444,7 +436,7 @@ export async function getDashboard(req: Request, res: Response) {
 
     /* --- Section 7 — Recent Purchases ------------------------------ */
 
-    const recentPurchases = purchases.slice(0, 5).map((purchase) => ({
+    const recentPurchases = latestPurchases.map((purchase) => ({
       id: purchase.id,
       supplier: purchase.supplier,
       items: purchase.items.map(
@@ -517,7 +509,10 @@ export async function getDashboard(req: Request, res: Response) {
         suppliers: supplierCount,
       },
       inventorySummary: {
-        totalValue: Math.round(inventoryValue),
+        totalValue: inventoryValue.total,
+        rawValue: inventoryValue.raw,
+        repackedValue: inventoryValue.repacked,
+        preparedValue: inventoryValue.prepared,
         itemsTracked: stockItemCount,
         repackedOnHand: Math.round((packedTotal._sum.stok ?? 0) * 100) / 100,
         preparedOnHand: Math.round((preparedTotal._sum.stok ?? 0) * 100) / 100,

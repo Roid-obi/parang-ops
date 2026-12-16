@@ -430,6 +430,23 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                       value={formatQuantity(data.inventorySummary.preparedOnHand)}
                     />
                   </div>
+                  <div className="mt-3">
+                    <StatLine
+                      label="Raw stock"
+                      value={formatRupiah(data.inventorySummary.rawValue)}
+                    />
+                    <StatLine
+                      label="Repacked stock"
+                      value={formatRupiah(data.inventorySummary.repackedValue)}
+                    />
+                    <StatLine
+                      label="Prep stock"
+                      value={formatRupiah(data.inventorySummary.preparedValue)}
+                    />
+                  </div>
+                  <p className="mt-2 text-xs text-parang-subtle">
+                    Value of stock on hand today, whichever month is selected.
+                  </p>
                 </ChartCard>
               </div>
             </div>
