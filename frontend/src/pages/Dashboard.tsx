@@ -352,7 +352,7 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                 </h2>
               </div>
               <div className="grid grid-cols-1 divide-y divide-parang-divider border-t border-parang-divider sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-                <HealthMetric label="Net Margin %" percent={data.health.netMarginPercent} />
+                <HealthMetric label="Margin kotor teoritis" percent={data.health.netMarginPercent} />
                 <HealthMetric
                   label="Avg Product Margin %"
                   percent={data.health.avgProductMarginPercent}
@@ -430,6 +430,23 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                       value={formatQuantity(data.inventorySummary.preparedOnHand)}
                     />
                   </div>
+                  <div className="mt-3">
+                    <StatLine
+                      label="Raw stock"
+                      value={formatRupiah(data.inventorySummary.rawValue)}
+                    />
+                    <StatLine
+                      label="Repacked stock"
+                      value={formatRupiah(data.inventorySummary.repackedValue)}
+                    />
+                    <StatLine
+                      label="Prep stock"
+                      value={formatRupiah(data.inventorySummary.preparedValue)}
+                    />
+                  </div>
+                  <p className="mt-2 text-xs text-parang-subtle">
+                    Value of stock on hand today, whichever month is selected.
+                  </p>
                 </ChartCard>
               </div>
             </div>
@@ -610,19 +627,17 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                   </button>
                 </div>
                 <div className="overflow-x-auto">
-                <table className="w-full table-fixed text-sm min-w-[480px] lg:min-w-0">
+                <table className="w-full min-w-[340px] text-sm">
                   <thead>
                     <tr className="border-y border-parang-divider text-left text-xs text-parang-subtle">
-                      <th className="w-[30%] px-6 py-3 font-medium">Period</th>
-                      <th className="w-[16%] px-6 py-3 font-medium">Status</th>
-                      <th className="w-[24%] px-6 py-3 text-right font-medium">Revenue</th>
-                      <th className="w-[15%] px-6 py-3 text-right font-medium">Matched</th>
-                      <th className="w-[15%] px-6 py-3 text-right font-medium">Unmatched</th>
+                      <th className="px-6 py-3 font-medium">Period</th>
+                      <th className="px-3 py-3 text-right font-medium">Revenue</th>
+                      <th className="py-3 pl-3 pr-6 text-right font-medium">Products</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.recentSalesImports.length === 0 ? (
-                      <EmptyRow colSpan={5}>Nothing has been imported yet.</EmptyRow>
+                      <EmptyRow colSpan={3}>Nothing has been imported yet.</EmptyRow>
                     ) : (
                       data.recentSalesImports.map((imp) => (
                         <tr key={imp.id} className="border-b border-parang-divider last:border-0">
@@ -630,7 +645,7 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                               feeding the figures above is marked rather
                               than left to be guessed at. */}
                           <td
-                            className="truncate px-6 py-3.5 text-parang-text"
+                            className="px-6 py-3.5 text-parang-text"
                             title={`${imp.fileName ?? "Imported file"} — imported ${formatShortDate(
                               imp.importedAt
                             )}`}
@@ -642,26 +657,16 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                               </span>
                             )}
                           </td>
-                          <td className="px-6 py-3.5">
-                            <CapsuleBadge
-                              text={imp.status === "SYNCED" ? "Synced" : "Partial"}
-                              tone={imp.status === "SYNCED" ? "success" : "warning"}
-                            />
-                          </td>
-                          <td className="whitespace-nowrap px-6 py-3.5 text-right font-mono font-semibold text-parang-text">
+                          <td className="whitespace-nowrap px-3 py-3.5 text-right font-mono font-semibold text-parang-text">
                             {formatRupiah(imp.revenue)}
                           </td>
-                          <td className="px-6 py-3.5 text-right font-mono text-parang-subtle">
-                            {imp.matchedProducts}
-                          </td>
-                          <td
-                            className={`px-6 py-3.5 text-right font-mono ${
-                              imp.unmatchedProducts > 0
-                                ? "font-semibold text-amber-600"
-                                : "text-parang-subtle"
-                            }`}
-                          >
-                            {imp.unmatchedProducts}
+                          <td className="whitespace-nowrap py-3.5 pl-3 pr-6 text-right text-parang-subtle">
+                            <span className="block">{imp.matchedProducts} matched</span>
+                            {imp.unmatchedProducts > 0 && (
+                              <span className="block font-semibold text-amber-600">
+                                {imp.unmatchedProducts} unmatched
+                              </span>
+                            )}
                           </td>
                         </tr>
                       ))
@@ -677,8 +682,8 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
         {purchasingItem?.supplierId && (
           <NewPurchaseModal
             prefill={{
-              rawIngredientId: purchasingItem.id,
               supplierId: purchasingItem.supplierId,
+              rawIngredientIds: [purchasingItem.id],
             }}
             onClose={() => setPurchasingItem(null)}
             // A purchase moves stock, so the watchlist it was launched

@@ -1,10 +1,13 @@
 import { Request, Response } from "express";
 import { AdjustmentCategory, InventoryItemType } from "@prisma/client";
 import * as adjustmentService from "../services/inventoryAdjustmentService";
+import { wasteReasonError } from "../utils/wasteReason";
 
 export async function createAdjustment(req: Request, res: Response) {
   try {
-    const { category, itemType, itemId, quantity, reason, recordedBy } = req.body;
+    const { category, itemType, itemId, quantity, wasteReason, reason } = req.body;
+    // The logged-in person, not whatever name the form sends.
+    const recordedBy = req.actorName ?? req.body.recordedBy;
 
     if (!category || !itemType || !itemId || quantity === undefined || quantity === null || quantity === "" || !recordedBy) {
       return res.status(400).json({ error: "Missing required fields" });
@@ -23,11 +26,15 @@ export async function createAdjustment(req: Request, res: Response) {
       return res.status(400).json({ error: "Invalid item type" });
     }
 
+    const reasonError = category === "WASTE" ? wasteReasonError(wasteReason, reason) : null;
+    if (reasonError) return res.status(400).json({ error: reasonError });
+
     const adjustment = await adjustmentService.createAdjustment({
       category: category as AdjustmentCategory,
       itemType: itemType as InventoryItemType,
       itemId,
       quantity: numericQuantity,
+      wasteReason: category === "WASTE" ? wasteReason : null,
       reason,
       recordedBy,
       actorName: req.actorName,

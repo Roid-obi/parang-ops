@@ -103,7 +103,11 @@ export interface DashboardResponse {
     suppliers: number;
   };
   inventorySummary: {
+    /** Raw + repacked + prepared, always as of now. */
     totalValue: number;
+    rawValue: number;
+    repackedValue: number;
+    preparedValue: number;
     itemsTracked: number;
     repackedOnHand: number;
     preparedOnHand: number;

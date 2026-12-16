@@ -8,6 +8,7 @@ import {
   Transaction,
 } from "../types/transaction";
 import { Menu } from "../types/menu";
+import { WASTE_REASON_OPTIONS, WasteReason } from "../types/waste";
 import { fetchAllMenus } from "../api/menus";
 import { createTransaction } from "../api/transactions";
 
@@ -36,6 +37,7 @@ const EMPTY_FORM: NewTransactionForm = {
   quantity: "1",
   price: "",
   paymentMethod: "",
+  wasteReason: "",
   notes: "",
 };
 
@@ -88,6 +90,8 @@ export default function AddManualTransactionModal({
   }, [menus, productQuery]);
 
   const isSale = form.category === "SALE";
+  const isWaste = form.category === "WASTE";
+  const noteRequired = isWaste && form.wasteReason === "OTHER";
   // Internal Consumption still records its real retail value — only
   // Calibration and Waste are genuinely valueless (no one received
   // anything from a test run or spillage). Every revenue/Net Income
@@ -138,6 +142,15 @@ export default function AddManualTransactionModal({
     }
     if (isSale && !form.paymentMethod) {
       setError("Please select a payment method for a manual sale.");
+      return;
+    }
+
+    if (isWaste && !form.wasteReason) {
+      setError("Pilih alasan waste.");
+      return;
+    }
+    if (noteRequired && !form.notes.trim()) {
+      setError("Alasan Lainnya wajib disertai catatan.");
       return;
     }
 
@@ -322,7 +335,24 @@ export default function AddManualTransactionModal({
             </Field>
           )}
 
-          <Field label="Notes / Remarks">
+          {isWaste && (
+            <Field label="Alasan Waste" required>
+              <select
+                value={form.wasteReason}
+                onChange={(e) => updateField("wasteReason", e.target.value as WasteReason | "")}
+                className="input"
+              >
+                <option value="">Pilih alasan</option>
+                {WASTE_REASON_OPTIONS.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+
+          <Field label="Notes / Remarks" required={noteRequired}>
             <textarea
               value={form.notes}
               onChange={(e) => updateField("notes", e.target.value)}

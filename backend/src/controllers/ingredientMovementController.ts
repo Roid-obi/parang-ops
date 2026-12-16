@@ -1,5 +1,8 @@
 import { Request, Response } from "express";
 import prisma from "../prismaClient";
+import { getInventoryValue } from "../services/inventoryValue";
+import { getPurchaseTotals } from "../services/purchaseTotals";
+import { describeWasteReason } from "../utils/wasteReason";
 
 /**
  * Powers the "Laporan Mutasi Bahan" report page — the single place that
@@ -105,16 +108,6 @@ async function loadStockAdjustmentTotal(start: Date, end: Date) {
   return { up, down, net: up + down };
 }
 
-async function loadEndingStockValue() {
-  const [rawAgg, prepAgg, packedRows] = await Promise.all([
-    prisma.rawIngredient.aggregate({ _sum: { hargaBeli: true } }),
-    prisma.preparedIngredient.aggregate({ _sum: { totalCostBasis: true } }),
-    prisma.packedStock.findMany({ select: { stok: true, costPerPack: true } }),
-  ]);
-  const packedValue = packedRows.reduce((sum, p) => sum + p.stok * (p.costPerPack ?? 0), 0);
-  return (rawAgg._sum.hargaBeli ?? 0) + (prepAgg._sum.totalCostBasis ?? 0) + packedValue;
-}
-
 /**
  * GET /api/reports/ingredient-movement/summary?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
  */
@@ -122,17 +115,14 @@ export async function getMovementSummary(req: Request, res: Response) {
   try {
     const { start, end } = parseDateRange(req);
 
-    const [purchaseAgg, outflow, stockAdjustment, endingStockValue] = await Promise.all([
-      prisma.purchase.aggregate({
-        where: { purchasedAt: { gte: start, lte: end } },
-        _sum: { totalPrice: true },
-      }),
+    const [purchaseTotals, outflow, stockAdjustment, inventoryValue] = await Promise.all([
+      getPurchaseTotals(start, end),
       loadOutflowBreakdown(start, end),
       loadStockAdjustmentTotal(start, end),
-      loadEndingStockValue(),
+      getInventoryValue(),
     ]);
 
-    const totalPemasukan = purchaseAgg._sum.totalPrice ?? 0;
+    const totalPemasukan = purchaseTotals.total;
     const totalPengeluaran = outflow.total;
 
     res.json({
@@ -143,7 +133,7 @@ export async function getMovementSummary(req: Request, res: Response) {
       net: totalPemasukan - totalPengeluaran,
       breakdown: outflow.breakdown,
       stockAdjustment,
-      endingStockValue,
+      endingStockValue: inventoryValue.total,
     });
   } catch (error) {
     console.error("getMovementSummary error:", error);
@@ -224,7 +214,7 @@ async function loadTransactionRows(
     itemName: t.menuName,
     quantity: t.quantity,
     amount: t.cogsAmount,
-    note: t.notes ?? t.orderId,
+    note: describeWasteReason(t.wasteReason, t.notes) ?? t.orderId,
   }));
 }
 
@@ -249,7 +239,7 @@ async function loadInventoryAdjustmentRows(
       quantity: adj.quantity,
       unit,
       amount: adj.cost,
-      note: adj.reason ?? undefined,
+      note: describeWasteReason(adj.wasteReason, adj.reason) ?? undefined,
       recordedBy: adj.recordedBy,
     };
   });

@@ -5,69 +5,66 @@ import { unitCostOf } from "./recipeCost";
 type TxClient = Prisma.TransactionClient;
 
 /**
- * Records a PURCHASE event: a new batch of stock arriving at a known
- * price. Both `quantity` and `totalPrice` are added directly onto
- * `stok`/`hargaBeli` — the same weighted-average mechanic used for
+ * Records the PURCHASE events of one purchase: new stock arriving at a
+ * known price. Each line's `quantity` and `totalPrice` are added directly
+ * onto `stok`/`hargaBeli` — the same weighted-average mechanic used for
  * PreparedIngredient.totalCostBasis, so unitCostOf() (hargaBeli / stok)
  * keeps tracking a running average unit cost as purchases at
  * different prices accumulate.
+ *
+ * Takes all lines at once so a long purchase costs one read and one event
+ * insert in total, not per line.
  */
 export async function applyPurchase(
   tx: TxClient,
-  rawIngredientId: string,
-  params: {
-    quantity: number;
-    totalPrice: number;
-    purchasedBy: string;
-    note?: string;
-    /** Defaults to now — the batch Purchase flow (Stock Purchase page)
-     * passes through the user-entered "Date Purchased" instead. */
-    purchasedAt?: Date;
-    /** Set alongside a batch Purchase so the ingredient's "last
-     * supplier" reflects it — the single-item Record Purchase flow
-     * leaves this undefined and the ingredient's existing supplier
-     * is left untouched. */
-    supplier?: string;
-  }
+  lines: { rawIngredientId: string; quantity: number; totalPrice: number }[],
+  params: { purchasedBy: string; purchasedAt: Date; supplier: string }
 ) {
-  const ingredient = await tx.rawIngredient.findUnique({ where: { id: rawIngredientId } });
-  if (!ingredient) throw new Error("Ingredient not found");
+  const { purchasedBy, purchasedAt, supplier } = params;
 
-  const newStok = ingredient.stok + params.quantity;
-  const newHargaBeli = (ingredient.hargaBeli ?? 0) + params.totalPrice;
-  const purchasedAt = params.purchasedAt ?? new Date();
-  const newStatus = deriveStockStatus(
-    newStok,
-    ingredient.tanggalExpired,
-    comparableLowStockThreshold(ingredient.lowStockThreshold, ingredient)
-  );
+  // The same item can be on two lines (e.g. at two prices).
+  const added = new Map<string, { quantity: number; totalPrice: number }>();
+  for (const line of lines) {
+    const sum = added.get(line.rawIngredientId) ?? { quantity: 0, totalPrice: 0 };
+    sum.quantity += line.quantity;
+    sum.totalPrice += line.totalPrice;
+    added.set(line.rawIngredientId, sum);
+  }
 
-  const [updated] = await Promise.all([
-    tx.rawIngredient.update({
-      where: { id: rawIngredientId },
+  const ingredients = await tx.rawIngredient.findMany({ where: { id: { in: [...added.keys()] } } });
+  if (ingredients.length !== added.size) throw new Error("Ingredient not found");
+
+  for (const ingredient of ingredients) {
+    const { quantity, totalPrice } = added.get(ingredient.id)!;
+    const stok = ingredient.stok + quantity;
+    await tx.rawIngredient.update({
+      where: { id: ingredient.id },
       data: {
-        stok: newStok,
-        hargaBeli: newHargaBeli,
+        stok,
+        hargaBeli: (ingredient.hargaBeli ?? 0) + totalPrice,
         tanggalBeli: purchasedAt,
-        dibeliOleh: params.purchasedBy,
-        supplier: params.supplier ?? ingredient.supplier,
-        status: newStatus,
+        dibeliOleh: purchasedBy,
+        supplier,
+        status: deriveStockStatus(
+          stok,
+          ingredient.tanggalExpired,
+          comparableLowStockThreshold(ingredient.lowStockThreshold, ingredient)
+        ),
       },
-    }),
-    tx.rawIngredientStockEvent.create({
-      data: {
-        rawIngredientId,
-        type: StockEventType.PURCHASE,
-        quantityDelta: params.quantity,
-        costDelta: params.totalPrice,
-        note: params.note || null,
-        recordedBy: params.purchasedBy,
-        createdAt: purchasedAt,
-      },
-    }),
-  ]);
+    });
+  }
 
-  return updated;
+  await tx.rawIngredientStockEvent.createMany({
+    data: lines.map((line) => ({
+      rawIngredientId: line.rawIngredientId,
+      type: StockEventType.PURCHASE,
+      quantityDelta: line.quantity,
+      costDelta: line.totalPrice,
+      note: `Purchase from ${supplier}`,
+      recordedBy: purchasedBy,
+      createdAt: purchasedAt,
+    })),
+  });
 }
 
 /**

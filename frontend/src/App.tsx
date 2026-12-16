@@ -31,6 +31,8 @@ const pageLoaders = {
   WasteLogPage: () => import("./pages/WasteLog"),
   IngredientMovementReportPage: () => import("./pages/IngredientMovementReport"),
   UsersPage: () => import("./pages/Users"),
+  OwnerDashboardPage: () => import("./pages/OwnerDashboard"),
+  StockOpnamePage: () => import("./pages/StockOpname"),
 };
 const SalesLogPage = lazy(pageLoaders.SalesLogPage);
 const EkstraTrackingPage = lazy(pageLoaders.EkstraTrackingPage);
@@ -49,6 +51,8 @@ const UsageLogPage = lazy(pageLoaders.UsageLogPage);
 const WasteLogPage = lazy(pageLoaders.WasteLogPage);
 const IngredientMovementReportPage = lazy(pageLoaders.IngredientMovementReportPage);
 const UsersPage = lazy(pageLoaders.UsersPage);
+const OwnerDashboardPage = lazy(pageLoaders.OwnerDashboardPage);
+const StockOpnamePage = lazy(pageLoaders.StockOpnamePage);
 
 function preloadAllPages() {
   Object.values(pageLoaders).forEach((load) => void load());
@@ -213,6 +217,10 @@ function renderPage(tab: DatabaseTab, onNavigateTab: (tab: DatabaseTab) => void)
       return <WasteLogPage onNavigateTab={onNavigateTab} />;
     case "ingredient-report":
       return <IngredientMovementReportPage onNavigateTab={onNavigateTab} />;
+    case "stock-opname":
+      return <StockOpnamePage />;
+    case "owner-dashboard":
+      return <OwnerDashboardPage />;
     case "users":
       return <UsersPage onNavigateTab={onNavigateTab} />;
     case "dashboard":

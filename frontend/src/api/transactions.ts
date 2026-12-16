@@ -33,6 +33,12 @@ export async function fetchAllTransactions(search = ""): Promise<Transaction[]> 
   return data.items;
 }
 
+/** Finished products that were thrown away (Waste Log). */
+export async function fetchWastedProducts(): Promise<Transaction[]> {
+  const res = await fetch(`${BASE_URL}?category=WASTE&limit=1000`);
+  return (await handleResponse<PaginatedTransactions>(res)).items;
+}
+
 export async function createTransaction(form: NewTransactionForm): Promise<Transaction> {
   // SALE and INTERNAL both carry a real price (Internal Consumption
   // records the real value of what was given away, even though it's
@@ -48,6 +54,7 @@ export async function createTransaction(form: NewTransactionForm): Promise<Trans
       quantity: Number(form.quantity),
       price: carriesRealPrice ? Number(form.price) : 0,
       paymentMethod: form.category === "SALE" ? form.paymentMethod : null,
+      wasteReason: form.category === "WASTE" ? form.wasteReason : null,
       notes: form.notes || null,
     }),
   });

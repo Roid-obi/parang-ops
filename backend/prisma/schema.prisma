@@ -641,7 +641,11 @@ model Transaction {
   revenueAmount     Int                 @default(0) @map("revenue_amount") // Rp; 0 for non-SALE categories
   cogsAmount        Int                 @default(0) @map("cogs_amount") // Rp; sum of this transaction's TransactionIngredient.costAtUse rows (live ingredient prices, not menu.totalCogs)
   paymentMethod     PaymentMethod?      @map("payment_method") // set only for SALE
+  /// Required for new WASTE rows; null on older ones and other categories.
+  wasteReason       WasteReason?        @map("waste_reason")
   notes             String?
+  /// Who entered it by hand; null on older rows and imported sales.
+  recordedBy        String?             @map("recorded_by")
   stockLowFlag      Boolean             @default(false) @map("stock_low_flag") // true if this transaction pushed any consumed ingredient into LOW_STOCK/EXPIRED
   createdAt         DateTime            @default(now()) @map("created_at")
 
@@ -873,17 +877,50 @@ model AttendanceLog {
 // RawIngredientStockEvent audit row) — this model only adds a shared
 // header so a multi-item purchase is browsable/auditable as one
 // transaction instead of N disconnected events.
+/// How a stock purchase was paid. CREDIT = bought on credit (Utang); it
+/// stays CREDIT after being settled — `Purchase.isPaid` says whether it
+/// has been.
+enum PurchasePaymentMethod {
+  CASH
+  TRANSFER
+  CREDIT
+}
+
 model Purchase {
-  id          String   @id @default(uuid())
-  supplier    String
-  purchasedBy String   @map("purchased_by")
-  purchasedAt DateTime @map("purchased_at")
-  totalPrice  Int      @default(0) @map("total_price") // Rp; sum of item lines, snapshotted at save time
-  createdAt   DateTime @default(now()) @map("created_at")
+  id            String                 @id @default(uuid())
+  /// The supplier's name as it was when recorded. `supplierId` is the
+  /// real link; this keeps history readable if that supplier is deleted.
+  supplier      String
+  supplierRef   Supplier?              @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  supplierId    String?                @map("supplier_id")
+  purchasedBy   String                 @map("purchased_by")
+  purchasedAt   DateTime               @map("purchased_at")
+  totalPrice    Int                    @default(0) @map("total_price") // Rp; sum of item lines, snapshotted at save time
+  invoiceNo     String?                @map("invoice_no")
+  /// paymentMethod/isPaid are null only on purchases recorded before
+  /// these fields existed: "not recorded", not "unpaid".
+  paymentMethod PurchasePaymentMethod? @map("payment_method")
+  isPaid        Boolean?               @map("is_paid")
+  paidAt        DateTime?              @map("paid_at")
+  createdAt     DateTime               @default(now()) @map("created_at")
 
-  items PurchaseItem[]
+  items   PurchaseItem[]
+  receipt PurchaseReceipt?
 
+  @@index([supplierId])
+  @@index([purchasedAt])
   @@map("purchases")
+}
+
+/// Photo of the receipt, as a compressed image data URL. Its own table so
+/// that listing purchases never loads the images by accident.
+model PurchaseReceipt {
+  purchase   Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  purchaseId String   @id @map("purchase_id")
+  image      String
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("purchase_receipts")
 }
 
 model PurchaseItem {
@@ -893,7 +930,10 @@ model PurchaseItem {
   rawIngredient   RawIngredient @relation(fields: [rawIngredientId], references: [id])
   rawIngredientId String        @map("raw_ingredient_id")
   quantity        Float
-  pricePerUnit    Int           @map("price_per_unit") // Rp
+  /// Rp per base unit, rounded to whole Rp — for display only. The exact
+  /// price is lineTotal / quantity (Rp 33.5/gram can't be stored here).
+  pricePerUnit    Int           @map("price_per_unit")
+  lineTotal       Int           @map("line_total") // Rp actually paid for this line
 
   @@map("purchase_items")
 }
@@ -1494,7 +1534,8 @@ model Supplier {
   createdAt     DateTime       @default(now()) @map("created_at")
   updatedAt     DateTime       @updatedAt @map("updated_at")
 
-  items SupplierInventory[]
+  items     SupplierInventory[]
+  purchases Purchase[]
 
   @@map("suppliers")
 }
@@ -1525,6 +1566,14 @@ enum AdjustmentCategory {
   WASTE
 }
 
+enum WasteReason {
+  EXPIRED
+  SPOILED
+  SPILLED
+  FAILED_PRODUCTION
+  OTHER // needs a note
+}
+
 enum InventoryItemType {
   RAW
   PACKED
@@ -1545,14 +1594,70 @@ model InventoryAdjustment {
   preparedIngredient   PreparedIngredient? @relation(fields: [preparedIngredientId], references: [id])
   preparedIngredientId String?             @map("prepared_ingredient_id")
 
-  quantity   Float
-  cost       Int
-  reason     String?
-  recordedBy String   @map("recorded_by")
-  createdAt  DateTime @default(now()) @map("created_at")
-  updatedAt  DateTime @updatedAt @map("updated_at")
+  quantity    Float
+  cost        Int
+  /// Required for new WASTE rows; null on older ones and on USAGE.
+  wasteReason WasteReason? @map("waste_reason")
+  /// Free-text note.
+  reason      String?
+  recordedBy  String       @map("recorded_by")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
 
   @@map("inventory_adjustments")
+}
+
+/// One physical stock count. Items that weren't counted keep their
+/// system stock, and the count is then not `isComplete`.
+model StockOpname {
+  id          String   @id @default(uuid())
+  countedAt   DateTime @default(now()) @map("counted_at")
+  countedBy   String   @map("counted_by")
+  note        String?
+  isComplete  Boolean  @map("is_complete")
+  itemCount   Int      @map("item_count")
+  /// Nilai Persediaan of everything, counted or not.
+  valueBefore Int      @map("value_before")
+  valueAfter  Int      @map("value_after")
+
+  items StockOpnameItem[]
+
+  @@index([countedAt])
+  @@map("stock_opnames")
+}
+
+/// Name and unit are copied, and `itemId` is no foreign key: a count is
+/// history and must neither change with the item nor block its deletion.
+model StockOpnameItem {
+  id         String            @id @default(uuid())
+  opname     StockOpname       @relation(fields: [opnameId], references: [id], onDelete: Cascade)
+  opnameId   String            @map("opname_id")
+  itemType   InventoryItemType @map("item_type")
+  itemId     String            @map("item_id")
+  name       String
+  unit       String
+  systemQty  Float             @map("system_qty")
+  countedQty Float             @map("counted_qty")
+  valueDelta Int               @map("value_delta") // Rp
+  /// false = no price known anywhere, so the goods are valued at Rp 0.
+  hasPrice   Boolean           @map("has_price")
+
+  @@index([opnameId])
+  @@map("stock_opname_items")
+}
+
+/// Nilai Persediaan just before the first change on `day` (Jakarta), so
+/// also at the end of every earlier day back to the previous row. See
+/// services/inventoryHistory.ts.
+model InventorySnapshot {
+  day        DateTime @id @db.Date
+  raw        Int
+  repacked   Int
+  prepared   Int
+  byCategory Json     @map("by_category")
+  takenAt    DateTime @default(now()) @map("taken_at")
+
+  @@map("inventory_snapshots")
 }
 
 enum ActivityAction {
