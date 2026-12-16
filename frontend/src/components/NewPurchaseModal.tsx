@@ -9,15 +9,28 @@ import { createPurchase } from "../api/purchases";
 import { useAuth } from "../context/AuthContext";
 import Combobox from "./Combobox";
 import CurrencyInput from "./CurrencyInput";
+import PaymentMethodPicker from "./purchases/PaymentMethodPicker";
+import PaymentStatusBadge from "./purchases/PaymentStatusBadge";
+import ReceiptPhotoField from "./purchases/ReceiptPhotoField";
 
 const EMPTY_LINE: NewPurchaseLineForm = { rawIngredientId: "", quantity: "", pricePerUnit: "" };
 
 const EMPTY_FORM: NewPurchaseForm = {
-  supplier: "",
+  supplierId: "",
   purchasedBy: "",
   purchasedAt: "",
+  invoiceNo: "",
+  paymentMethod: "",
+  receiptPhoto: "",
   items: [EMPTY_LINE],
 };
+
+/** Today on this device, as an <input type="date"> value. */
+function todayInputValue() {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
 
 function formatRupiah(value: number) {
   return `Rp ${Math.round(value).toLocaleString("id-ID")}`;
@@ -77,7 +90,6 @@ export default function NewPurchaseModal({
   const { staff } = useAuth();
   const [ingredients, setIngredients] = useState<RawIngredient[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [supplierId, setSupplierId] = useState("");
   // Purchased By is auto-filled from whoever is logged in (see
   // AuthContext) — no manual picker, since the person recording a
   // purchase IS the logged-in user. App.tsx's login gate guarantees
@@ -85,7 +97,9 @@ export default function NewPurchaseModal({
   const [form, setForm] = useState<NewPurchaseForm>(() => ({
     ...EMPTY_FORM,
     purchasedBy: staff?.nickname ?? "",
+    purchasedAt: todayInputValue(),
   }));
+  const { supplierId } = form;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -110,10 +124,9 @@ export default function NewPurchaseModal({
     if (!supplier || !ingredient) return;
 
     prefilled.current = true;
-    setSupplierId(supplier.id);
     setForm((prev) => ({
       ...prev,
-      supplier: supplier.supplierName,
+      supplierId: supplier.id,
       items: [
         {
           rawIngredientId: ingredient.id,
@@ -164,12 +177,11 @@ export default function NewPurchaseModal({
   );
 
   function selectSupplier(id: string) {
-    setSupplierId(id);
     // Whatever was picked before belonged to the previous supplier's
     // catalogue, so it can't carry over.
     setForm((prev) => ({
       ...prev,
-      supplier: suppliers.find((s) => s.id === id)?.supplierName ?? "",
+      supplierId: id,
       items: [EMPTY_LINE],
     }));
   }
@@ -219,11 +231,15 @@ export default function NewPurchaseModal({
       return;
     }
     if (!form.purchasedBy) {
-      setError("Couldn't detect the logged-in staff member — please lock the app and re-enter your PIN.");
+      setError("Akun yang login tidak terbaca. Keluar lalu login lagi.");
       return;
     }
     if (form.items.some((i) => !i.rawIngredientId || !i.quantity || Number(i.quantity) <= 0)) {
       setError("Every item needs a selected item and a quantity greater than 0.");
+      return;
+    }
+    if (!form.paymentMethod) {
+      setError("Pilih cara bayar: Tunai, Transfer, atau Utang.");
       return;
     }
 
@@ -398,7 +414,7 @@ export default function NewPurchaseModal({
           </Field>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Purchased By (Auto)" hint="From your logged-in PIN — see Staff.">
+            <Field label="Purchased By (Auto)" hint="Dari akun yang sedang login.">
               <input
                 type="text"
                 readOnly
@@ -409,12 +425,41 @@ export default function NewPurchaseModal({
             <Field label="Date Purchased">
               <input
                 type="date"
+                required
+                max={todayInputValue()}
                 value={form.purchasedAt}
                 onChange={(e) => setForm((p) => ({ ...p, purchasedAt: e.target.value }))}
                 className="input"
               />
             </Field>
           </div>
+
+          <Field label="No. Nota" hint="Boleh dikosongkan dan dilengkapi nanti.">
+            <input
+              type="text"
+              value={form.invoiceNo}
+              maxLength={100}
+              onChange={(e) => setForm((p) => ({ ...p, invoiceNo: e.target.value }))}
+              className="input min-h-[48px]"
+            />
+          </Field>
+
+          <PaymentMethodPicker
+            value={form.paymentMethod}
+            onChange={(paymentMethod) => setForm((p) => ({ ...p, paymentMethod }))}
+          />
+          {form.paymentMethod && (
+            <p className="flex flex-wrap items-center gap-2 text-sm text-parang-subtle">
+              Status: <PaymentStatusBadge isPaid={form.paymentMethod !== "CREDIT"} />
+              {form.paymentMethod === "CREDIT" &&
+                "Setelah dibayar, tandai lunas di Riwayat Pembelian."}
+            </p>
+          )}
+
+          <ReceiptPhotoField
+            value={form.receiptPhoto}
+            onChange={(receiptPhoto) => setForm((p) => ({ ...p, receiptPhoto }))}
+          />
 
           {error && (
             <p className="text-sm text-status-low bg-status-lowBg rounded-md px-3 py-2">{error}</p>
@@ -424,14 +469,14 @@ export default function NewPurchaseModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-md border border-parang-outline text-parang-text text-sm font-medium hover:bg-gray-50"
+              className="min-h-[48px] px-4 py-2 rounded-md border border-parang-outline text-parang-text text-sm font-medium hover:bg-gray-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep disabled:opacity-50"
+              className="min-h-[48px] px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep disabled:opacity-50"
             >
               {submitting ? "Saving..." : "Save"}
             </button>

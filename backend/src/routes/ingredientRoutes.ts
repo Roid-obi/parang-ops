@@ -5,7 +5,6 @@ import {
   createIngredient,
   updateIngredient,
   deleteIngredient,
-  purchaseIngredient,
   adjustIngredient,
   getIngredientUsageHistory,
   getIngredientTaxonomy,
@@ -29,7 +28,6 @@ router.get("/", getIngredients);
 router.get("/:id", getIngredientById);
 router.get("/:id/usage-history", getIngredientUsageHistory);
 router.post("/", createIngredient);
-router.post("/:id/purchase", purchaseIngredient);
 router.post("/:id/adjustment", adjustIngredient);
 router.put("/:id", updateIngredient);
 router.delete("/:id", deleteIngredient);

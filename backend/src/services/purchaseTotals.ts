@@ -19,12 +19,19 @@ export interface PurchaseTotals {
 export async function getPurchaseTotals(from: Date, to: Date): Promise<PurchaseTotals> {
   const purchases = await prisma.purchase.findMany({
     where: { purchasedAt: { gte: from, lte: to } },
-    select: { supplier: true, totalPrice: true },
+    select: {
+      supplier: true,
+      totalPrice: true,
+      supplierRef: { select: { supplierName: true } },
+    },
   });
 
   const spend = new Map<string, number>();
-  for (const { supplier, totalPrice } of purchases) {
-    spend.set(supplier, (spend.get(supplier) ?? 0) + totalPrice);
+  for (const { supplier, supplierRef, totalPrice } of purchases) {
+    // The linked supplier's current name, so a renamed supplier stays one
+    // row instead of splitting into its old and new names.
+    const name = supplierRef?.supplierName ?? supplier;
+    spend.set(name, (spend.get(name) ?? 0) + totalPrice);
   }
   const bySupplier = [...spend]
     .map(([supplier, total]) => ({ supplier, total }))

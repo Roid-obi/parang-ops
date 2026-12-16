@@ -1,22 +1,66 @@
-import { RawIngredient } from "./ingredient";
+export type PurchasePaymentMethod = "CASH" | "TRANSFER" | "CREDIT";
+
+export const PAYMENT_METHOD_LABELS: Record<PurchasePaymentMethod, string> = {
+  CASH: "Tunai",
+  TRANSFER: "Transfer",
+  CREDIT: "Utang",
+};
 
 export interface PurchaseItem {
   id: string;
-  purchaseId: string;
   rawIngredientId: string;
-  rawIngredient?: RawIngredient;
+  name: string;
+  /** Base unit that `quantity` is measured in. */
+  unit: string;
   quantity: number;
-  pricePerUnit: number;
+  /** Rp paid for this line. */
+  lineTotal: number;
 }
 
 export interface Purchase {
   id: string;
+  supplierId: string | null;
   supplier: string;
   purchasedBy: string;
   purchasedAt: string;
   totalPrice: number;
+  invoiceNo: string | null;
+  /** Null on purchases recorded before payment was tracked. */
+  paymentMethod: PurchasePaymentMethod | null;
+  isPaid: boolean | null;
+  paidAt: string | null;
+  hasReceipt: boolean;
   createdAt: string;
   items: PurchaseItem[];
+}
+
+export interface PurchaseDetail extends Purchase {
+  /** Image data URL. */
+  receiptPhoto: string | null;
+}
+
+/** "incomplete" = no invoice number, or payment never recorded. */
+export type PurchaseStatusFilter = "" | "unpaid" | "incomplete";
+
+export interface PurchaseListResponse {
+  items: Purchase[];
+  /** Covers every matching purchase, not just this page. */
+  summary: {
+    totalPrice: number;
+    unpaidCount: number;
+    unpaidTotal: number;
+    /** Purchases whose payment status was never recorded. */
+    unrecordedCount: number;
+  };
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+}
+
+export interface PurchaseDetailsPatch {
+  invoiceNo?: string;
+  paymentMethod?: PurchasePaymentMethod;
+  isPaid?: boolean;
+  /** Null removes the photo. */
+  receiptPhoto?: string | null;
 }
 
 /** One row in the "New Purchase" modal — references an existing
@@ -28,9 +72,13 @@ export interface NewPurchaseLineForm {
 }
 
 export interface NewPurchaseForm {
-  supplier: string;
+  supplierId: string;
   purchasedBy: string;
   purchasedAt: string;
+  invoiceNo: string;
+  paymentMethod: PurchasePaymentMethod | "";
+  /** Image data URL, or "". */
+  receiptPhoto: string;
   items: NewPurchaseLineForm[];
 }
 

@@ -2,14 +2,14 @@ import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
 import { deriveStockStatus, comparableLowStockThreshold } from "../utils/stockStatus";
-import { applyPurchase, applyAdjustment } from "../utils/rawIngredientStock";
+import { applyAdjustment } from "../utils/rawIngredientStock";
 import { stockItemCosts } from "../utils/costing";
 import { logActivity, diffFields } from "../utils/activityLog";
 
 /** Definitional fields logged by the RawIngredient activity trail —
  * deliberately excludes stok/hargaBeli/tanggalBeli/dibeliOleh, which
  * already have their own history via RawIngredientStockEvent (see
- * purchaseIngredient/adjustIngredient below). */
+ * createPurchase and adjustIngredient). */
 const RAW_INGREDIENT_LOG_FIELDS = [
   "namaBahan",
   "brand",
@@ -731,43 +731,6 @@ export async function updateIngredient(req: Request, res: Response) {
   } catch (error) {
     console.error("updateIngredient error:", error);
     res.status(500).json({ message: "Failed to update ingredient" });
-  }
-}
-
-/**
- * POST /api/ingredients/:id/purchase
- * Body: { quantity, totalPrice, purchasedBy, note? }
- * The only way to add stock/increase cost basis after creation.
- */
-export async function purchaseIngredient(req: Request, res: Response) {
-  try {
-    const { quantity, totalPrice, purchasedBy, note } = req.body;
-
-    if (!quantity || Number(quantity) <= 0) {
-      return res.status(400).json({ message: "quantity must be greater than 0" });
-    }
-    if (totalPrice === undefined || Number(totalPrice) < 0) {
-      return res.status(400).json({ message: "totalPrice is required" });
-    }
-    if (!purchasedBy) {
-      return res.status(400).json({ message: "purchasedBy is required" });
-    }
-
-    const ingredient = await prisma.$transaction((tx) =>
-      applyPurchase(tx, req.params.id, {
-        quantity: Number(quantity),
-        totalPrice: Number(totalPrice),
-        purchasedBy,
-        note,
-      })
-    );
-
-    res.json(ingredient);
-  } catch (error) {
-    console.error("purchaseIngredient error:", error);
-    res.status(500).json({
-      message: error instanceof Error ? error.message : "Failed to record purchase",
-    });
   }
 }
 

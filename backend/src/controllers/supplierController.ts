@@ -186,13 +186,9 @@ export async function getSupplierFilterOptions(_req: Request, res: Response) {
  * Linked Stock List table (optionally narrowed by ?search= against
  * the item's own name, matching the modal's own "Search..." box).
  *
- * "Total Purchases"/"Last Purchase Date" are derived by matching
- * `Purchase.supplier` (a free-text field set per purchase — see
- * schema.prisma's comment on this model) against this supplier's own
- * `supplierName` — the closest honest bridge to real purchase history
- * without a dedicated supplierId FK on Purchase, which nothing asked
- * for. A purchase recorded under a differently-typed supplier name
- * won't be picked up by this match.
+ * "Total Purchases"/"Last Purchase Date" follow Purchase.supplierId.
+ * Purchases without a link (e.g. their supplier was deleted and added
+ * again) still count when the recorded name matches.
  */
 export async function getSupplierById(req: Request, res: Response) {
   try {
@@ -218,12 +214,19 @@ export async function getSupplierById(req: Request, res: Response) {
       return res.status(404).json({ message: "Supplier not found" });
     }
 
+    const ownPurchases: Prisma.PurchaseWhereInput = {
+      OR: [
+        { supplierId: supplier.id },
+        {
+          supplierId: null,
+          supplier: { equals: supplier.supplierName, mode: "insensitive" },
+        },
+      ],
+    };
     const [totalPurchases, lastPurchase] = await Promise.all([
-      prisma.purchase.count({
-        where: { supplier: { equals: supplier.supplierName, mode: "insensitive" as const } },
-      }),
+      prisma.purchase.count({ where: ownPurchases }),
       prisma.purchase.findFirst({
-        where: { supplier: { equals: supplier.supplierName, mode: "insensitive" as const } },
+        where: ownPurchases,
         orderBy: { purchasedAt: "desc" },
         select: { purchasedAt: true },
       }),

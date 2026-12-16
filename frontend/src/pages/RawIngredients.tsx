@@ -22,6 +22,8 @@ import StockListDetailModal from "../components/StockListDetailModal";
 import StockStatusModal from "../components/StockStatusModal";
 import ResetConfirmModal from "../components/ResetConfirmModal";
 import NewPurchaseModal from "../components/NewPurchaseModal";
+import PurchaseHistory from "../components/purchases/PurchaseHistory";
+import SegmentedToggle from "../components/SegmentedToggle";
 import NewPackedStockModal from "../components/NewPackedStockModal";
 import RepackedStockCard from "../components/RepackedStockCard";
 import PackedStockDetailModal from "../components/PackedStockDetailModal";
@@ -630,6 +632,8 @@ export default function RawIngredientsPage({
       const [editingIngredient, setEditingIngredient] = useState<RawIngredient | null>(null);
       const [editModalOpen, setEditModalOpen] = useState(false);
       const [newPurchaseOpen, setNewPurchaseOpen] = useState(false);
+      const [view, setView] = useState<"items" | "history">("items");
+      const [historyVersion, setHistoryVersion] = useState(0);
       const [resetModalOpen, setResetModalOpen] = useState(false);
 
       const [filters, setFilters] = useState<PurchaseFilterState>(EMPTY_PURCHASE_FILTERS);
@@ -725,28 +729,31 @@ export default function RawIngredientsPage({
                 </div>
               }
               filter={
-                <div className="relative">
-                  <button
-                    onClick={() => setFilterPanelOpen((v) => !v)}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-md border border-parang-outline bg-white text-sm font-medium text-parang-text hover:bg-gray-50"
-                  >
-                    <SlidersHorizontal className="w-4 h-4" />
-                    Filters
-                    {activeFilterCount > 0 && (
-                      <span className="w-5 h-5 flex items-center justify-center rounded-full bg-accent-primary text-white text-[10px] font-mono">
-                        {activeFilterCount}
-                      </span>
+                // Filters and Export act on the item cards; the history has its own.
+                view === "items" && (
+                  <div className="relative">
+                    <button
+                      onClick={() => setFilterPanelOpen((v) => !v)}
+                      className="flex items-center gap-2 px-4 py-2.5 rounded-md border border-parang-outline bg-white text-sm font-medium text-parang-text hover:bg-gray-50"
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                      Filters
+                      {activeFilterCount > 0 && (
+                        <span className="w-5 h-5 flex items-center justify-center rounded-full bg-accent-primary text-white text-[10px] font-mono">
+                          {activeFilterCount}
+                        </span>
+                      )}
+                    </button>
+                    {filterPanelOpen && (
+                      <PurchaseFilterPanel
+                        initialFilters={filters}
+                        onApply={applyFilters}
+                        onReset={resetFilters}
+                        onClose={() => setFilterPanelOpen(false)}
+                      />
                     )}
-                  </button>
-                  {filterPanelOpen && (
-                    <PurchaseFilterPanel
-                      initialFilters={filters}
-                      onApply={applyFilters}
-                      onReset={resetFilters}
-                      onClose={() => setFilterPanelOpen(false)}
-                    />
-                  )}
-                </div>
+                  </div>
+                )
               }
             />
 
@@ -774,7 +781,9 @@ export default function RawIngredientsPage({
                   <Info className="w-4 h-4" />
                   Stock Status
                 </button>
-                <ExportMenu onExportExcel={handleExportExcel} onExportPdf={handleExportPdf} />
+                {view === "items" && (
+                  <ExportMenu onExportExcel={handleExportExcel} onExportPdf={handleExportPdf} />
+                )}
                 <button
                   onClick={() => setNewPurchaseOpen(true)}
                   className="flex items-center gap-2 px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep"
@@ -786,8 +795,20 @@ export default function RawIngredientsPage({
             </div>
           </PageHeader>
 
+        <div className="mb-6">
+          <SegmentedToggle
+            options={[
+              { value: "items", label: "Stok Barang" },
+              { value: "history", label: "Riwayat Pembelian" },
+            ]}
+            value={view}
+            onChange={setView}
+          />
+        </div>
 
-        {loading && ingredients.length === 0 ? (
+        {view === "history" ? (
+          <PurchaseHistory search={debouncedSearch} refreshKey={historyVersion} />
+        ) : loading && ingredients.length === 0 ? (
           <p className="text-sm text-parang-subtle">Loading stock purchase list...</p>
         ) : ingredients.length === 0 ? (
           <p className="text-sm text-parang-subtle">No items found.</p>
@@ -829,7 +850,13 @@ export default function RawIngredientsPage({
           />
         )}
         {newPurchaseOpen && (
-          <NewPurchaseModal onClose={() => setNewPurchaseOpen(false)} onSaved={() => load()} />
+          <NewPurchaseModal
+            onClose={() => setNewPurchaseOpen(false)}
+            onSaved={() => {
+              load();
+              setHistoryVersion((v) => v + 1);
+            }}
+          />
         )}
         {resetModalOpen && (
           <ResetConfirmModal
