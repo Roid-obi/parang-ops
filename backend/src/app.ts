@@ -25,7 +25,9 @@ import { prepCategoryRoutes, prepItemRoutes } from "./routes/prepRoutes";
 import ingredientMovementRoutes from "./routes/ingredientMovementRoutes";
 import activityLogRoutes from "./routes/activityLogRoutes";
 import accountRoutes from "./routes/accountRoutes";
+import stockOpnameRoutes from "./routes/stockOpnameRoutes";
 import { getOwnerDashboard } from "./controllers/ownerDashboardController";
+import { snapshotBeforeChanges } from "./middleware/dailySnapshot";
 import { requireAuth, requirePasswordChanged, requireRole } from "./middleware/auth";
 
 const app = express();
@@ -76,6 +78,7 @@ app.get("/health", (_req, res) => {
 // temporary password still has to be changed.
 app.use("/api/auth", authRoutes);
 app.use("/api", requireAuth, requirePasswordChanged);
+app.use("/api", snapshotBeforeChanges);
 
 // Money figures and account management are role-restricted (403 otherwise).
 const ownerOrAdmin = requireRole("OWNER", "ADMIN");
@@ -101,6 +104,7 @@ app.use("/api/extra-sales", extraSalesRoutes);
 app.use("/api/inventory-categories", inventoryCategoryRoutes);
 app.use("/api/product-categories", productCategoryRoutes);
 app.use("/api/inventory-adjustments", inventoryAdjustmentsRoutes);
+app.use("/api/stock-opnames", stockOpnameRoutes);
 app.use("/api/suppliers", supplierRoutes);
 app.use("/api/repacked-items", repackedItemRoutes);
 app.use("/api/prep-categories", prepCategoryRoutes);

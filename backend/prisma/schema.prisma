@@ -1592,6 +1592,59 @@ model InventoryAdjustment {
   @@map("inventory_adjustments")
 }
 
+/// One physical stock count. Items that weren't counted keep their
+/// system stock, and the count is then not `isComplete`.
+model StockOpname {
+  id          String   @id @default(uuid())
+  countedAt   DateTime @default(now()) @map("counted_at")
+  countedBy   String   @map("counted_by")
+  note        String?
+  isComplete  Boolean  @map("is_complete")
+  itemCount   Int      @map("item_count")
+  /// Nilai Persediaan of everything, counted or not.
+  valueBefore Int      @map("value_before")
+  valueAfter  Int      @map("value_after")
+
+  items StockOpnameItem[]
+
+  @@index([countedAt])
+  @@map("stock_opnames")
+}
+
+/// Name and unit are copied, and `itemId` is no foreign key: a count is
+/// history and must neither change with the item nor block its deletion.
+model StockOpnameItem {
+  id         String            @id @default(uuid())
+  opname     StockOpname       @relation(fields: [opnameId], references: [id], onDelete: Cascade)
+  opnameId   String            @map("opname_id")
+  itemType   InventoryItemType @map("item_type")
+  itemId     String            @map("item_id")
+  name       String
+  unit       String
+  systemQty  Float             @map("system_qty")
+  countedQty Float             @map("counted_qty")
+  valueDelta Int               @map("value_delta") // Rp
+  /// false = no price known anywhere, so the goods are valued at Rp 0.
+  hasPrice   Boolean           @map("has_price")
+
+  @@index([opnameId])
+  @@map("stock_opname_items")
+}
+
+/// Nilai Persediaan just before the first change on `day` (Jakarta), so
+/// also at the end of every earlier day back to the previous row. See
+/// services/inventoryHistory.ts.
+model InventorySnapshot {
+  day        DateTime @id @db.Date
+  raw        Int
+  repacked   Int
+  prepared   Int
+  byCategory Json     @map("by_category")
+  takenAt    DateTime @default(now()) @map("taken_at")
+
+  @@map("inventory_snapshots")
+}
+
 enum ActivityAction {
   CREATE
   UPDATE

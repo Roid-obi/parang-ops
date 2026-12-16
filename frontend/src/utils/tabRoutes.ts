@@ -16,6 +16,7 @@ const TABS: readonly DatabaseTab[] = [
   "prep-items",
   "stock-purchase",
   "repacked-stock",
+  "stock-opname",
   "products",
   "suppliers",
   "preparation-log",

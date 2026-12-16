@@ -15,6 +15,7 @@ import {
   Truck,
   ShoppingCart,
   Package,
+  ClipboardCheck,
   ClipboardList,
   Users,
   Fingerprint,
@@ -89,6 +90,7 @@ const MASTER_DATA_TAIL_LEAVES: Leaf[] = [
 const INVENTORY_LEAVES: Leaf[] = [
   { key: "stock-purchase", icon: <ShoppingCart className="w-4 h-4" />, label: "Stock Purchases" },
   { key: "repacked-stock", icon: <Package className="w-4 h-4" />, label: "Repacked Stock" },
+  { key: "stock-opname", icon: <ClipboardCheck className="w-4 h-4" />, label: "Stok Opname" },
   { key: "preparation-log", icon: <ClipboardList className="w-4 h-4" />, label: "Preparation Log" },
   { key: "usage-log", icon: <Coffee className="w-4 h-4" />, label: "Usage Log" },
   { key: "waste-log", icon: <Trash2 className="w-4 h-4" />, label: "Waste Log" },

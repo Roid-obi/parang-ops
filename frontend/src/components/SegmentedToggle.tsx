@@ -24,7 +24,7 @@ export default function SegmentedToggle<T extends string>({
           key={opt.value}
           type="button"
           onClick={() => onChange(opt.value)}
-          className={`px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors ${
+          className={`min-h-[48px] px-3.5 rounded-md text-sm font-medium transition-colors ${
             value === opt.value
               ? "bg-white text-parang-text shadow-sm"
               : "text-parang-subtle hover:text-parang-text"

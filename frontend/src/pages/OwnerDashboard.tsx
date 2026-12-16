@@ -11,6 +11,8 @@ import { useRefreshOnShow } from "../context/PageActivityContext";
 import { OwnerDashboard } from "../types/ownerDashboard";
 
 const MONTHS_OFFERED = 12;
+/** The owner wants a full count every week. */
+const OPNAME_MAX_DAYS = 7;
 const RESTOCK_SECTION_ID = "daftar-belanja";
 
 /** This month in Jakarta and the ones before it, newest first. */
@@ -123,7 +125,6 @@ export default function OwnerDashboardPage() {
       {data && !loading ? (
         <Cards
           data={data}
-          isCurrentMonth={month === months[0]}
           onPurchase={(supplierId, rawIngredientIds) =>
             setPurchase({ supplierId, rawIngredientIds })
           }
@@ -145,17 +146,18 @@ export default function OwnerDashboardPage() {
 
 interface CardsProps {
   data: OwnerDashboard;
-  isCurrentMonth: boolean;
   onPurchase: (supplierId: string, rawIngredientIds: string[]) => void;
 }
 
-function Cards({ data, isCurrentMonth, onPurchase }: CardsProps) {
-  const { purchases, previousPurchases, inventory, restock, compliance } = data;
+function Cards({ data, onPurchase }: CardsProps) {
+  const { purchases, previousPurchases, inventory, lastOpname, restock, compliance } = data;
   const period = monthLabel(data.month);
-  // Stock has no history yet, so under a past month it says so.
-  const stockDate = `Per hari ini, ${dateLabel(data.asOf)}${
-    isCurrentMonth ? "" : ". Nilai akhir bulan tersedia setelah stok opname"
-  }`;
+  const today = `Per hari ini, ${dateLabel(data.asOf)}`;
+  const stockDate = {
+    NOW: today,
+    MONTH_END: `Per akhir ${period}`,
+    NOW_NO_HISTORY: `${today}. Nilai akhir ${period} tidak tersimpan`,
+  }[data.inventoryBasis];
 
   const typeTotals = new Map<string, number>();
   for (const { inventoryType, total } of inventory.byCategory) {
@@ -216,11 +218,15 @@ function Cards({ data, isCurrentMonth, onPurchase }: CardsProps) {
             {[...typeTotals].map(([type, total]) => (
               <DetailRow key={type} label={type} value={formatRupiah(total)} />
             ))}
-            <DetailRow label="Stok opname terakhir" value="Belum pernah" alert />
+            <DetailRow
+              label="Stok opname terakhir"
+              value={lastOpname ? dateLabel(lastOpname.countedAt) : "Belum pernah lengkap"}
+              alert={!lastOpname || lastOpname.daysAgo > OPNAME_MAX_DAYS}
+            />
           </dl>
         </Card>
 
-        <Card title="Peringatan Stok" note={`Per hari ini, ${dateLabel(data.asOf)}`}>
+        <Card title="Peringatan Stok" note={today}>
           <BigNumber>{restock.length} barang</BigNumber>
           <dl className="mt-3 divide-y divide-parang-divider">
             <DetailRow label="Habis" value={`${outCount}`} alert={outCount > 0} />
@@ -246,7 +252,7 @@ function Cards({ data, isCurrentMonth, onPurchase }: CardsProps) {
         <PendingCard
           title="Pemakaian Bahan (HPP Aktual)"
           question="Berapa bahan yang benar-benar terpakai?"
-          waitingFor="setelah stok opname"
+          waitingFor="setelah stok opname awal dan akhir bulan"
         />
         <PendingCard
           title="HPP Teoritis vs Aktual"

@@ -2,6 +2,7 @@ import prisma from "../prismaClient";
 import { daysBetween, jakartaDay } from "../utils/jakartaDate";
 import { productNameKey } from "../utils/productName";
 import { PurchaseTotals } from "./purchaseTotals";
+import { LastOpname } from "./stockOpname";
 
 export type ComplianceStatus = "SESUAI" | "PERLU_CEK" | "TERLAMBAT" | "BELUM";
 
@@ -45,6 +46,20 @@ function salesImportCheck(
   };
 }
 
+function stockOpnameCheck(last: LastOpname | null): ComplianceCheck {
+  const base = { key: "stockOpname" as const, label: "Stok opname" };
+  if (!last) return { ...base, status: "BELUM", detail: "Belum pernah lengkap" };
+
+  const { daysAgo } = last;
+  return {
+    ...base,
+    status: daysAgo <= 7 ? "SESUAI" : daysAgo <= 14 ? "PERLU_CEK" : "TERLAMBAT",
+    detail: `Terakhir ${formatDay(jakartaDay(last.countedAt))}${
+      daysAgo > 0 ? ` (${daysAgo} hari lalu)` : ""
+    }`,
+  };
+}
+
 /**
  * Kepatuhan Laporan Admin: has the admin recorded everything the other
  * numbers depend on? Import, stock opname and product mapping are judged
@@ -53,7 +68,8 @@ function salesImportCheck(
 export async function getAdminCompliance(
   from: Date,
   to: Date,
-  purchases: PurchaseTotals
+  purchases: PurchaseTotals,
+  lastOpname: LastOpname | null
 ): Promise<ComplianceCheck[]> {
   const [imports, soldNames, menus, wasteCount] = await Promise.all([
     prisma.salesImport.findMany({ select: { periodEnd: true, createdAt: true } }),
@@ -76,12 +92,7 @@ export async function getAdminCompliance(
 
   return [
     salesImportCheck(imports, jakartaDay(new Date())),
-    {
-      key: "stockOpname",
-      label: "Stok opname",
-      status: "BELUM",
-      detail: "Belum pernah. Fitur stok opname belum tersedia",
-    },
+    stockOpnameCheck(lastOpname),
     {
       key: "unmappedProducts",
       label: "Produk belum dipetakan",

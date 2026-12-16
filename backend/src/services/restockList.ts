@@ -1,4 +1,5 @@
 import prisma from "../prismaClient";
+import { baseUnitsPerPurchaseUnit } from "../utils/purchaseUnit";
 import { comparableLowStockThreshold, deriveStockTier } from "../utils/stockStatus";
 
 export interface RestockItem {
@@ -76,7 +77,7 @@ export async function getRestockList(): Promise<RestockItem[]> {
     const supplier = links.find((s) => s.id === last?.purchase.supplierId) ?? links[0];
     // Quantities are stored in base units; people know the price per
     // purchase unit, which is also what the purchase form asks for.
-    const baseUnits = item.weightPerPack && item.weightPerPack > 0 ? item.weightPerPack : 1;
+    const baseUnits = baseUnitsPerPurchaseUnit(item);
 
     return {
       id: item.id,

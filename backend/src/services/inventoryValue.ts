@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
 
 export interface InventoryValue {
@@ -38,20 +39,21 @@ const NO_CATEGORY = { name: "Tanpa kategori", inventoryType: "Tanpa kategori" };
  * so summing the pools never counts anything twice, while leaving one
  * out makes goods that are still in the store disappear from the value.
  *
- * Current state only: there is no history to answer "as of last month"
- * until stock snapshots exist.
+ * Current state only; for the end of a past month see inventoryHistory.ts.
  */
-export async function getInventoryBreakdown(): Promise<InventoryBreakdown> {
+export async function getInventoryBreakdown(
+  db: Prisma.TransactionClient = prisma
+): Promise<InventoryBreakdown> {
   const inventoryCategory = { select: { name: true, inventoryType: true } };
   const [items, packs, preparedAgg] = await Promise.all([
     // hargaBeli is the cost basis of the whole current stock, not a unit
     // price. An item with nothing on hand is worth nothing, even if
     // rounding left a few Rp behind.
-    prisma.rawIngredient.findMany({
+    db.rawIngredient.findMany({
       where: { stok: { gt: 0 } },
       select: { hargaBeli: true, inventoryCategory },
     }),
-    prisma.packedStock.findMany({
+    db.packedStock.findMany({
       where: { stok: { gt: 0 } },
       select: {
         stok: true,
@@ -59,7 +61,7 @@ export async function getInventoryBreakdown(): Promise<InventoryBreakdown> {
         sourceIngredient: { select: { inventoryCategory } },
       },
     }),
-    prisma.preparedIngredient.aggregate({
+    db.preparedIngredient.aggregate({
       where: { stok: { gt: 0 } },
       _sum: { totalCostBasis: true },
     }),

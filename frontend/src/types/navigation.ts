@@ -37,6 +37,7 @@ export type DatabaseTab =
   | "prep-items"
   | "stock-purchase"
   | "repacked-stock"
+  | "stock-opname"
   | "products"
   | "suppliers"
   | "preparation-log"

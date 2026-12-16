@@ -31,7 +31,8 @@ export interface ComplianceCheck {
 export interface OwnerDashboard {
   /** "YYYY-MM" */
   month: string;
-  /** When the stock figures were read; they don't follow `month`. */
+  /** When "now" figures were read: the restock list always, the inventory
+   * value unless `inventoryBasis` is MONTH_END. */
   asOf: string;
   purchases: {
     total: number;
@@ -49,6 +50,11 @@ export interface OwnerDashboard {
     value: { raw: number; repacked: number; prepared: number; total: number };
     byCategory: { name: string; inventoryType: string; total: number }[];
   };
+  /** NOW_NO_HISTORY = the month is over but its value was never saved, so
+   * this is today's value. */
+  inventoryBasis: "NOW" | "MONTH_END" | "NOW_NO_HISTORY";
+  /** The last count that covered every item. */
+  lastOpname: { countedAt: string; daysAgo: number } | null;
   restock: RestockItem[];
   compliance: ComplianceCheck[];
 }

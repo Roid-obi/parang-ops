@@ -1,8 +1,9 @@
 import { Request, Response } from "express";
 import { getAdminCompliance } from "../services/adminCompliance";
-import { getInventoryBreakdown } from "../services/inventoryValue";
+import { getInventoryForMonth } from "../services/inventoryHistory";
 import { getPurchaseTotals } from "../services/purchaseTotals";
 import { getRestockList } from "../services/restockList";
+import { getLastCompleteOpname } from "../services/stockOpname";
 import { jakartaDay, jakartaMonthRange, shiftMonth } from "../utils/jakartaDate";
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -10,10 +11,10 @@ const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 /**
  * GET /api/owner-dashboard?month=YYYY-MM — OWNER only
  *
- * Every card of Dashboard Owner that has data today. Purchases, waste and
- * invoice numbers follow `month` (default: this month in Jakarta). Stock
- * figures are always as of now: no value per date exists before stock
- * opname does.
+ * Every card of Dashboard Owner that has data today. Purchases, waste,
+ * invoice numbers and inventory value follow `month` (default: this month
+ * in Jakarta); `inventoryBasis` says which moment the value is for. The
+ * restock list is always as of now.
  */
 export async function getOwnerDashboard(req: Request, res: Response) {
   try {
@@ -24,13 +25,14 @@ export async function getOwnerDashboard(req: Request, res: Response) {
     const { from, to } = jakartaMonthRange(month);
     const previous = jakartaMonthRange(shiftMonth(month, -1));
 
-    const [purchases, previousPurchases, inventory, restock] = await Promise.all([
+    const [purchases, previousPurchases, inventory, restock, lastOpname] = await Promise.all([
       getPurchaseTotals(from, to),
       getPurchaseTotals(previous.from, previous.to),
-      getInventoryBreakdown(),
+      getInventoryForMonth(month),
       getRestockList(),
+      getLastCompleteOpname(),
     ]);
-    const compliance = await getAdminCompliance(from, to, purchases);
+    const compliance = await getAdminCompliance(from, to, purchases, lastOpname);
 
     res.json({
       month,
@@ -40,7 +42,9 @@ export async function getOwnerDashboard(req: Request, res: Response) {
         total: previousPurchases.total,
         transactionCount: previousPurchases.transactionCount,
       },
-      inventory,
+      inventory: inventory.breakdown,
+      inventoryBasis: inventory.basis,
+      lastOpname,
       restock,
       compliance,
     });
