@@ -3,12 +3,22 @@ import TopBar from "../components/TopBar";
 import NewPurchaseModal from "../components/NewPurchaseModal";
 import { BigNumber, Card, DetailRow, PendingCard } from "../components/ownerDashboard/Card";
 import ComplianceList from "../components/ownerDashboard/ComplianceList";
+import DownloadButtons from "../components/ownerDashboard/DownloadButtons";
 import IdleStockCard from "../components/ownerDashboard/IdleStockCard";
 import MaterialUsageCards from "../components/ownerDashboard/MaterialUsageCards";
 import PriceIncreaseCard from "../components/ownerDashboard/PriceIncreaseCard";
 import RankedBars from "../components/ownerDashboard/RankedBars";
 import RestockList from "../components/ownerDashboard/RestockList";
 import WasteCard from "../components/ownerDashboard/WasteCard";
+import {
+  dateLabel,
+  FOOD_COST_WAITING_FOR,
+  inventoryTypeTotals,
+  isUsageComplete,
+  monthLabel,
+  stockDateNote,
+  todayNote,
+} from "../components/ownerDashboard/figures";
 import { formatRupiah } from "../components/purchases/format";
 import { fetchOwnerDashboard } from "../api/ownerDashboard";
 import { useRefreshOnShow } from "../context/PageActivityContext";
@@ -26,23 +36,6 @@ function recentMonths(): string[] {
   return Array.from({ length: MONTHS_OFFERED }, (_, i) =>
     new Date(Date.UTC(year, month - 1 - i, 1)).toISOString().slice(0, 7)
   );
-}
-
-function monthLabel(month: string) {
-  return new Date(`${month}-01`).toLocaleDateString("id-ID", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
-function dateLabel(iso: string) {
-  return new Date(iso).toLocaleDateString("id-ID", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "Asia/Jakarta",
-  });
 }
 
 /** Dashboard Owner: Pembelian & Persediaan, the admin's work read in one
@@ -97,20 +90,23 @@ export default function OwnerDashboardPage() {
           <h1 className="text-2xl font-bold text-parang-text sm:text-3xl">Dashboard Owner</h1>
           <p className="mt-1 text-sm text-parang-subtle">Pembelian &amp; Persediaan</p>
         </div>
-        <label className="w-full sm:w-56">
-          <span className="mb-1.5 block text-sm font-medium text-parang-text">Bulan</span>
-          <select
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-            className="input min-h-[48px] bg-white"
-          >
-            {months.map((option) => (
-              <option key={option} value={option}>
-                {monthLabel(option)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="flex w-full flex-wrap items-end gap-3 sm:w-auto">
+          <label className="w-full sm:w-56">
+            <span className="mb-1.5 block text-sm font-medium text-parang-text">Bulan</span>
+            <select
+              value={month}
+              onChange={(e) => setMonth(e.target.value)}
+              className="input min-h-[48px] bg-white"
+            >
+              {months.map((option) => (
+                <option key={option} value={option}>
+                  {monthLabel(option)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <DownloadButtons data={loading ? null : data} />
+        </div>
       </div>
 
       {error && (
@@ -156,17 +152,8 @@ interface CardsProps {
 function Cards({ data, onPurchase }: CardsProps) {
   const { purchases, previousPurchases, inventory, lastOpname, restock, compliance } = data;
   const period = monthLabel(data.month);
-  const today = `Per hari ini, ${dateLabel(data.asOf)}`;
-  const stockDate = {
-    NOW: today,
-    MONTH_END: `Per akhir ${period}`,
-    NOW_NO_HISTORY: `${today}. Nilai akhir ${period} tidak tersimpan`,
-  }[data.inventoryBasis];
-
-  const typeTotals = new Map<string, number>();
-  for (const { inventoryType, total } of inventory.byCategory) {
-    typeTotals.set(inventoryType, (typeTotals.get(inventoryType) ?? 0) + total);
-  }
+  const today = todayNote(data);
+  const stockDate = stockDateNote(data);
   const outCount = restock.filter((item) => item.tier === "OUT_OF_STOCK").length;
 
   return (
@@ -219,7 +206,7 @@ function Cards({ data, onPurchase }: CardsProps) {
         <Card title="Nilai Persediaan" note={stockDate}>
           <BigNumber>{formatRupiah(inventory.value.total)}</BigNumber>
           <dl className="mt-3 divide-y divide-parang-divider">
-            {[...typeTotals].map(([type, total]) => (
+            {inventoryTypeTotals(data).map(([type, total]) => (
               <DetailRow key={type} label={type} value={formatRupiah(total)} />
             ))}
             <DetailRow
@@ -257,7 +244,7 @@ function Cards({ data, onPurchase }: CardsProps) {
         <PendingCard
           title="Food Cost %"
           question="Berapa persen omzet habis untuk bahan?"
-          waitingFor="setelah terhubung dengan app Keuangan"
+          waitingFor={FOOD_COST_WAITING_FOR}
         />
       </div>
 
@@ -296,9 +283,7 @@ function Cards({ data, onPurchase }: CardsProps) {
         <PriceIncreaseCard priceIncreases={data.priceIncreases} period={period} />
         <IdleStockCard
           idleStock={data.idleStock}
-          usageComplete={
-            compliance.find((check) => check.key === "salesImport")?.status === "SESUAI"
-          }
+          usageComplete={isUsageComplete(data)}
           note={today}
         />
         <WasteCard waste={data.waste} purchaseTotal={purchases.total} period={period} />

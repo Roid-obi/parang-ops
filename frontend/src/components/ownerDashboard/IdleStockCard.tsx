@@ -2,14 +2,9 @@ import { useState } from "react";
 import { OwnerDashboard } from "../../types/ownerDashboard";
 import { formatPurchaseDate, formatRupiah } from "../purchases/format";
 import { BigNumber, Card } from "./Card";
+import { IDLE_EVENT_LABELS } from "./figures";
 
 const SHOWN_AT_FIRST = 5;
-
-const EVENT_LABELS: Record<OwnerDashboard["idleStock"]["items"][number]["sinceEvent"], string> = {
-  USED: "Terakhir dipakai",
-  RECEIVED: "Masuk",
-  RECORDED: "Tercatat sejak",
-};
 
 interface IdleStockCardProps {
   idleStock: OwnerDashboard["idleStock"];
@@ -46,7 +41,7 @@ export default function IdleStockCard({ idleStock, usageComplete, note }: IdleSt
                 <span className="min-w-0">
                   <span className="block text-parang-text">{item.name}</span>
                   <span className="block text-xs text-parang-subtle">
-                    {EVENT_LABELS[item.sinceEvent]} {formatPurchaseDate(item.since)} (
+                    {IDLE_EVENT_LABELS[item.sinceEvent]} {formatPurchaseDate(item.since)} (
                     {item.idleDays} hari)
                   </span>
                 </span>
