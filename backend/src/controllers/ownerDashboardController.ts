@@ -4,6 +4,7 @@ import { getInventoryForMonth } from "../services/inventoryHistory";
 import { getPurchaseTotals } from "../services/purchaseTotals";
 import { getRestockList } from "../services/restockList";
 import { getLastCompleteOpname } from "../services/stockOpname";
+import { getWasteTotals } from "../services/wasteTotals";
 import { jakartaDay, jakartaMonthRange, shiftMonth } from "../utils/jakartaDate";
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -25,14 +26,15 @@ export async function getOwnerDashboard(req: Request, res: Response) {
     const { from, to } = jakartaMonthRange(month);
     const previous = jakartaMonthRange(shiftMonth(month, -1));
 
-    const [purchases, previousPurchases, inventory, restock, lastOpname] = await Promise.all([
+    const [purchases, previousPurchases, waste, inventory, restock, lastOpname] = await Promise.all([
       getPurchaseTotals(from, to),
       getPurchaseTotals(previous.from, previous.to),
+      getWasteTotals(from, to),
       getInventoryForMonth(month),
       getRestockList(),
       getLastCompleteOpname(),
     ]);
-    const compliance = await getAdminCompliance(from, to, purchases, lastOpname);
+    const compliance = await getAdminCompliance(purchases, waste.count, lastOpname);
 
     res.json({
       month,
@@ -42,6 +44,7 @@ export async function getOwnerDashboard(req: Request, res: Response) {
         total: previousPurchases.total,
         transactionCount: previousPurchases.transactionCount,
       },
+      waste,
       inventory: inventory.breakdown,
       inventoryBasis: inventory.basis,
       lastOpname,

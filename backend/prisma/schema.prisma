@@ -641,6 +641,8 @@ model Transaction {
   revenueAmount     Int                 @default(0) @map("revenue_amount") // Rp; 0 for non-SALE categories
   cogsAmount        Int                 @default(0) @map("cogs_amount") // Rp; sum of this transaction's TransactionIngredient.costAtUse rows (live ingredient prices, not menu.totalCogs)
   paymentMethod     PaymentMethod?      @map("payment_method") // set only for SALE
+  /// Required for new WASTE rows; null on older ones and other categories.
+  wasteReason       WasteReason?        @map("waste_reason")
   notes             String?
   stockLowFlag      Boolean             @default(false) @map("stock_low_flag") // true if this transaction pushed any consumed ingredient into LOW_STOCK/EXPIRED
   createdAt         DateTime            @default(now()) @map("created_at")
@@ -1562,6 +1564,14 @@ enum AdjustmentCategory {
   WASTE
 }
 
+enum WasteReason {
+  EXPIRED
+  SPOILED
+  SPILLED
+  FAILED_PRODUCTION
+  OTHER // needs a note
+}
+
 enum InventoryItemType {
   RAW
   PACKED
@@ -1582,12 +1592,15 @@ model InventoryAdjustment {
   preparedIngredient   PreparedIngredient? @relation(fields: [preparedIngredientId], references: [id])
   preparedIngredientId String?             @map("prepared_ingredient_id")
 
-  quantity   Float
-  cost       Int
-  reason     String?
-  recordedBy String   @map("recorded_by")
-  createdAt  DateTime @default(now()) @map("created_at")
-  updatedAt  DateTime @updatedAt @map("updated_at")
+  quantity    Float
+  cost        Int
+  /// Required for new WASTE rows; null on older ones and on USAGE.
+  wasteReason WasteReason? @map("waste_reason")
+  /// Free-text note.
+  reason      String?
+  recordedBy  String       @map("recorded_by")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
 
   @@map("inventory_adjustments")
 }

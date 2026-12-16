@@ -5,6 +5,7 @@ import PageHeader from "./PageHeader";
 import ExportMenu from "./ExportMenu";
 import { DatabaseTab } from "../types/navigation";
 import { InventoryAdjustment, AdjustmentCategory } from "../types/inventoryAdjustment";
+import { wasteReasonLabel } from "../types/waste";
 import { fetchAdjustments, deleteAdjustment } from "../api/inventoryAdjustments";
 import { exportToExcel, exportToPdf, ExportColumn } from "../utils/exportTable";
 import NewAdjustmentModal from "./NewAdjustmentModal";
@@ -52,6 +53,12 @@ function getItemNameAndUnit(adj: InventoryAdjustment) {
   return { name: "Unknown", unit: "" };
 }
 
+/** Waste: "Tumpah: kena senggol". Usage only has a note. */
+function getReason(adj: InventoryAdjustment) {
+  if (adj.category === "USAGE") return adj.reason ?? "";
+  return [wasteReasonLabel(adj.wasteReason), adj.reason].filter(Boolean).join(": ");
+}
+
 function toExportRow(item: InventoryAdjustment) {
   const { name, unit } = getItemNameAndUnit(item);
   return {
@@ -60,7 +67,7 @@ function toExportRow(item: InventoryAdjustment) {
     itemType: item.itemType,
     quantity: `${item.quantity} ${unit}`,
     cost: formatCurrency(item.cost),
-    reason: item.reason || "—",
+    reason: getReason(item) || "—",
     recordedBy: item.recordedBy,
   };
 }
@@ -103,7 +110,7 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
     const range = periodRange(year, month);
     return items.filter((item) => {
       const { name } = getItemNameAndUnit(item);
-      if (q && !name.toLowerCase().includes(q) && !(item.reason ?? "").toLowerCase().includes(q)) {
+      if (q && !name.toLowerCase().includes(q) && !getReason(item).toLowerCase().includes(q)) {
         return false;
       }
       if (range) {
@@ -217,8 +224,8 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
                       <td className="px-5 py-3 text-sm font-medium text-status-error">
                         {formatCurrency(item.cost)}
                       </td>
-                      <td className="px-5 py-3 text-sm text-parang-neutral max-w-[200px] truncate">
-                        {item.reason || "—"}
+                      <td className="px-5 py-3 text-sm text-parang-neutral max-w-[200px] truncate" title={getReason(item)}>
+                        {getReason(item) || "—"}
                       </td>
                       <td className="px-5 py-3 text-sm text-parang-neutral">
                         {item.recordedBy}

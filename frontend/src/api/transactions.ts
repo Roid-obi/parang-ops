@@ -48,6 +48,7 @@ export async function createTransaction(form: NewTransactionForm): Promise<Trans
       quantity: Number(form.quantity),
       price: carriesRealPrice ? Number(form.price) : 0,
       paymentMethod: form.category === "SALE" ? form.paymentMethod : null,
+      wasteReason: form.category === "WASTE" ? form.wasteReason : null,
       notes: form.notes || null,
     }),
   });

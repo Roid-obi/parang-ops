@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import prisma from "../prismaClient";
 import { getInventoryValue } from "../services/inventoryValue";
 import { getPurchaseTotals } from "../services/purchaseTotals";
+import { describeWasteReason } from "../utils/wasteReason";
 
 /**
  * Powers the "Laporan Mutasi Bahan" report page — the single place that
@@ -213,7 +214,7 @@ async function loadTransactionRows(
     itemName: t.menuName,
     quantity: t.quantity,
     amount: t.cogsAmount,
-    note: t.notes ?? t.orderId,
+    note: describeWasteReason(t.wasteReason, t.notes) ?? t.orderId,
   }));
 }
 
@@ -238,7 +239,7 @@ async function loadInventoryAdjustmentRows(
       quantity: adj.quantity,
       unit,
       amount: adj.cost,
-      note: adj.reason ?? undefined,
+      note: describeWasteReason(adj.wasteReason, adj.reason) ?? undefined,
       recordedBy: adj.recordedBy,
     };
   });

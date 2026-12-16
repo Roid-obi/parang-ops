@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import prisma from "../prismaClient";
 import { applyTransactionEffect, transactionIngredientRows } from "../utils/transactionStock";
 import { buildOrderId, startOfToday } from "../utils/orderId";
+import { wasteReasonError } from "../utils/wasteReason";
 
 const VALID_CATEGORIES = ["SALE", "CALIBRATION", "INTERNAL", "WASTE"];
 // Bank Transfer removed — no longer an accepted payment channel for
@@ -21,6 +22,7 @@ function serializeTransaction(t: any) {
     revenueAmount: t.revenueAmount,
     cogsAmount: t.cogsAmount,
     paymentMethod: t.paymentMethod,
+    wasteReason: t.wasteReason,
     notes: t.notes,
     stockLowFlag: t.stockLowFlag,
     createdAt: t.createdAt,
@@ -99,7 +101,7 @@ export async function getTransactionById(req: Request, res: Response) {
 
 /**
  * POST /api/transactions
- * Body: { category, menuId, quantity, price?, paymentMethod?, notes? }
+ * Body: { category, menuId, quantity, price?, paymentMethod?, wasteReason?, notes? }
  *
  * - category = SALE: `price` is the actual amount charged (may differ
  *   from menu.sellingPrice * quantity, e.g. a bulk discount) and
@@ -113,14 +115,15 @@ export async function getTransactionById(req: Request, res: Response) {
  * - category = CALIBRATION | WASTE: revenue is always 0 regardless of
  *   what's sent — neither represents something a person actually
  *   received value from (a calibration run or spillage has no
- *   beneficiary), unlike Internal Consumption.
+ *   beneficiary), unlike Internal Consumption. WASTE needs a
+ *   `wasteReason`.
  * - In every case, cogsAmount is the sum of each recipe ingredient's
  *   live cost (current price × quantity consumed), and the menu's
  *   recipe ingredients are deducted from RawIngredient stock.
  */
 export async function createTransaction(req: Request, res: Response) {
   try {
-    const { category, menuId, quantity, price, paymentMethod, notes } = req.body;
+    const { category, menuId, quantity, price, paymentMethod, wasteReason, notes } = req.body;
 
     if (!category || !VALID_CATEGORIES.includes(category)) {
       return res.status(400).json({
@@ -137,6 +140,9 @@ export async function createTransaction(req: Request, res: Response) {
         });
       }
     }
+
+    const reasonError = category === "WASTE" ? wasteReasonError(wasteReason, notes) : null;
+    if (reasonError) return res.status(400).json({ message: reasonError });
 
     const menu = await prisma.menu.findUnique({ where: { id: menuId } });
     if (!menu) {
@@ -170,6 +176,7 @@ export async function createTransaction(req: Request, res: Response) {
           revenueAmount,
           cogsAmount: totalCogs,
           paymentMethod: category === "SALE" ? paymentMethod : null,
+          wasteReason: category === "WASTE" ? wasteReason : null,
           notes: notes || null,
           stockLowFlag,
           ingredients: { create: transactionIngredientRows(breakdown) },

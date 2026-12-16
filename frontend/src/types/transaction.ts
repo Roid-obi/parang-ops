@@ -1,3 +1,5 @@
+import { WasteReason } from "./waste";
+
 export type TransactionSource = "MANUAL" | "POS_WEBHOOK" | "POS_MANUAL_SYNC";
 export type TransactionCategory = "SALE" | "CALIBRATION" | "INTERNAL" | "WASTE";
 export type PaymentMethod = "QRIS" | "CASH" | "EDC" | "TRANSFER";
@@ -13,6 +15,7 @@ export interface Transaction {
   revenueAmount: number;
   cogsAmount: number;
   paymentMethod: PaymentMethod | null;
+  wasteReason: WasteReason | null;
   notes: string | null;
   stockLowFlag: boolean;
   createdAt: string;
@@ -27,6 +30,7 @@ export interface NewTransactionForm {
   quantity: string;
   price: string; // only meaningful when category === "SALE"
   paymentMethod: PaymentMethod | "";
+  wasteReason: WasteReason | ""; // only meaningful when category === "WASTE"
   notes: string;
 }
 

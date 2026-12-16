@@ -1,3 +1,5 @@
+import { WasteReason } from "./waste";
+
 export interface RestockItem {
   id: string;
   name: string;
@@ -46,6 +48,19 @@ export interface OwnerDashboard {
     byStaff: { name: string; count: number }[];
   };
   previousPurchases: { total: number; transactionCount: number };
+  /** Lists are largest first. A null reason predates the reason field. */
+  waste: {
+    total: number;
+    count: number;
+    byReason: { reason: WasteReason | null; total: number }[];
+    topItems: {
+      name: string;
+      quantity: number;
+      unit: string;
+      total: number;
+      reasons: (WasteReason | null)[];
+    }[];
+  };
   inventory: {
     value: { raw: number; repacked: number; prepared: number; total: number };
     byCategory: { name: string; inventoryType: string; total: number }[];

@@ -66,21 +66,17 @@ function stockOpnameCheck(last: LastOpname | null): ComplianceCheck {
  * as of today; waste and invoice numbers follow the chosen month.
  */
 export async function getAdminCompliance(
-  from: Date,
-  to: Date,
   purchases: PurchaseTotals,
+  wasteCount: number,
   lastOpname: LastOpname | null
 ): Promise<ComplianceCheck[]> {
-  const [imports, soldNames, menus, wasteCount] = await Promise.all([
+  const [imports, soldNames, menus] = await Promise.all([
     prisma.salesImport.findMany({ select: { periodEnd: true, createdAt: true } }),
     prisma.salesImportRow.findMany({
       distinct: ["productName"],
       select: { productName: true },
     }),
     prisma.menu.findMany({ select: { menuName: true } }),
-    prisma.inventoryAdjustment.count({
-      where: { category: "WASTE", createdAt: { gte: from, lte: to } },
-    }),
   ]);
 
   // Same name matching as Sales Log.

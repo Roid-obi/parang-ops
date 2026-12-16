@@ -1,7 +1,8 @@
-import { InventoryItemType, AdjustmentCategory } from "@prisma/client";
+import { InventoryItemType, AdjustmentCategory, WasteReason } from "@prisma/client";
 import { derivePrepStockHealth, deriveStockStatus, comparableLowStockThreshold } from "../utils/stockStatus";
 import prisma from "../prismaClient";
 import { logActivity } from "../utils/activityLog";
+import { describeWasteReason } from "../utils/wasteReason";
 
 const ADJUSTMENT_CATEGORY_LABELS: Record<AdjustmentCategory, string> = {
   USAGE: "Usage",
@@ -13,6 +14,8 @@ export interface CreateAdjustmentParams {
   itemType: InventoryItemType;
   itemId: string;
   quantity: number;
+  /** Null for USAGE. */
+  wasteReason: WasteReason | null;
   reason?: string;
   recordedBy: string;
   actorName?: string;
@@ -56,7 +59,9 @@ export async function createAdjustment(params: CreateAdjustmentParams) {
           type: "ADJUSTMENT",
           quantityDelta: -params.quantity,
           costDelta: -costDelta,
-          note: params.reason || `Manual ${params.category} adjustment`,
+          note:
+            describeWasteReason(params.wasteReason, params.reason) ??
+            `Manual ${params.category} adjustment`,
           recordedBy: params.recordedBy,
         },
       });
@@ -122,6 +127,7 @@ export async function createAdjustment(params: CreateAdjustmentParams) {
         preparedIngredientId: params.itemType === "PREPARED" ? params.itemId : null,
         quantity: params.quantity,
         cost: costDelta,
+        wasteReason: params.wasteReason,
         reason: params.reason,
         recordedBy: params.recordedBy,
       },
@@ -137,7 +143,11 @@ export async function createAdjustment(params: CreateAdjustmentParams) {
         { field: "itemType", from: null, to: params.itemType },
         { field: "quantity", from: null, to: params.quantity },
         { field: "cost", from: null, to: costDelta },
-        { field: "reason", from: null, to: params.reason ?? null },
+        {
+          field: "reason",
+          from: null,
+          to: describeWasteReason(params.wasteReason, params.reason),
+        },
       ],
       actorName: params.actorName || params.recordedBy,
     });
@@ -223,7 +233,7 @@ export async function deleteAdjustment(id: string, actorName?: string) {
         { field: "itemType", from: adj.itemType, to: null },
         { field: "quantity", from: adj.quantity, to: null },
         { field: "cost", from: adj.cost, to: null },
-        { field: "reason", from: adj.reason ?? null, to: null },
+        { field: "reason", from: describeWasteReason(adj.wasteReason, adj.reason), to: null },
       ],
       actorName: actorName,
     });

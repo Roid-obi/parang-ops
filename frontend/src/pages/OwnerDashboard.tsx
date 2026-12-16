@@ -5,6 +5,7 @@ import { BigNumber, Card, DetailRow, PendingCard } from "../components/ownerDash
 import ComplianceList from "../components/ownerDashboard/ComplianceList";
 import RankedBars from "../components/ownerDashboard/RankedBars";
 import RestockList from "../components/ownerDashboard/RestockList";
+import WasteCard from "../components/ownerDashboard/WasteCard";
 import { formatRupiah } from "../components/purchases/format";
 import { fetchOwnerDashboard } from "../api/ownerDashboard";
 import { useRefreshOnShow } from "../context/PageActivityContext";
@@ -297,7 +298,7 @@ function Cards({ data, onPurchase }: CardsProps) {
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
         <PendingCard
           title="Kenaikan Harga Beli"
           question="Bahan mana yang makin mahal?"
@@ -308,11 +309,7 @@ function Cards({ data, onPurchase }: CardsProps) {
           question="Barang apa yang diam di gudang?"
           waitingFor="dikerjakan di Tahap 2"
         />
-        <PendingCard
-          title="Waste (Barang Terbuang)"
-          question="Berapa yang terbuang dan kenapa?"
-          waitingFor="setelah alasan waste wajib diisi"
-        />
+        <WasteCard waste={data.waste} purchaseTotal={purchases.total} period={period} />
       </div>
     </div>
   );
