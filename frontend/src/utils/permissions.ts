@@ -12,6 +12,8 @@ const RESTRICTED_TABS: Partial<Record<DatabaseTab, AccountRole[]>> = {
   // Money figures: /api/dashboard, /api/analytics, ingredient-movement report.
   dashboard: ["OWNER", "ADMIN"],
   "ingredient-report": ["OWNER", "ADMIN"],
+  // /api/owner-dashboard.
+  "owner-dashboard": ["OWNER"],
   // Account management: /api/accounts.
   users: ["OWNER"],
 };

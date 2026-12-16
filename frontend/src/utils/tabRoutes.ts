@@ -6,6 +6,7 @@ import { DatabaseTab } from "../types/navigation";
  * Dashboard instead of a blank screen. */
 const TABS: readonly DatabaseTab[] = [
   "dashboard",
+  "owner-dashboard",
   "sales-log",
   "ekstra-tracking",
   "ingredient-report",

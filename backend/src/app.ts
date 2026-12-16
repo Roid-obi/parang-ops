@@ -25,6 +25,7 @@ import { prepCategoryRoutes, prepItemRoutes } from "./routes/prepRoutes";
 import ingredientMovementRoutes from "./routes/ingredientMovementRoutes";
 import activityLogRoutes from "./routes/activityLogRoutes";
 import accountRoutes from "./routes/accountRoutes";
+import { getOwnerDashboard } from "./controllers/ownerDashboardController";
 import { requireAuth, requirePasswordChanged, requireRole } from "./middleware/auth";
 
 const app = express();
@@ -80,6 +81,7 @@ app.use("/api", requireAuth, requirePasswordChanged);
 const ownerOrAdmin = requireRole("OWNER", "ADMIN");
 app.use("/api/accounts", requireRole("OWNER"), accountRoutes);
 app.use("/api/dashboard", ownerOrAdmin, dashboardRoutes);
+app.get("/api/owner-dashboard", requireRole("OWNER"), getOwnerDashboard);
 app.use("/api/analytics", ownerOrAdmin, analyticsRoutes);
 app.use("/api/reports/ingredient-movement", ownerOrAdmin, ingredientMovementRoutes);
 

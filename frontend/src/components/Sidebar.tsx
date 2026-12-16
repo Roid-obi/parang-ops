@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { pathForTab } from "../utils/tabRoutes";
 import { BREAKPOINTS, useMediaQuery } from "../hooks/useMediaQuery";
 import {
+  Gauge,
   LayoutGrid,
   FileText,
   PanelLeftClose,
@@ -67,6 +68,7 @@ interface Leaf {
  */
 const NAVIGATION_LEAVES: Leaf[] = [
   { key: "dashboard", icon: <LayoutGrid className="w-4 h-4" />, label: "Dashboard" },
+  { key: "owner-dashboard", icon: <Gauge className="w-4 h-4" />, label: "Dashboard Owner" },
   { key: "sales-log", icon: <FileText className="w-4 h-4" />, label: "Sales Log" },
   { key: "ekstra-tracking", icon: <ListPlus className="w-4 h-4" />, label: "Ekstra Tracking" },
   { key: "ingredient-report", icon: <FileBarChart2 className="w-4 h-4" />, label: "Ingredient Report" },

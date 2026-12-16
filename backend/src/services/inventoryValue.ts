@@ -10,10 +10,28 @@ export interface InventoryValue {
   total: number;
 }
 
+export interface InventoryCategoryValue {
+  name: string;
+  /** "Bahan Baku", "Non Baku", … as set on Category List. */
+  inventoryType: string;
+  total: number;
+}
+
+export interface InventoryBreakdown {
+  value: InventoryValue;
+  /** Largest first; always adds up to `value.total`. */
+  byCategory: InventoryCategoryValue[];
+}
+
+/** Prep stock has no inventory category of its own, and is made from raw
+ * materials. */
+const PREP_CATEGORY = { name: "Bahan olahan (prep)", inventoryType: "Bahan Baku" };
+const NO_CATEGORY = { name: "Tanpa kategori", inventoryType: "Tanpa kategori" };
+
 /**
  * Nilai Persediaan: the ONE definition of what the goods on hand are
  * worth right now, in Rp at actual purchase cost. Every page that shows
- * an inventory value must call this.
+ * an inventory value must use this (or getInventoryValue below).
  *
  * All three pools count. Repacking and prepping MOVE cost out of the
  * source item (its hargaBeli goes down by what the pack or batch takes),
@@ -23,25 +41,62 @@ export interface InventoryValue {
  * Current state only: there is no history to answer "as of last month"
  * until stock snapshots exist.
  */
-export async function getInventoryValue(): Promise<InventoryValue> {
-  const [rawAgg, preparedAgg, packs] = await Promise.all([
+export async function getInventoryBreakdown(): Promise<InventoryBreakdown> {
+  const inventoryCategory = { select: { name: true, inventoryType: true } };
+  const [items, packs, preparedAgg] = await Promise.all([
     // hargaBeli is the cost basis of the whole current stock, not a unit
     // price. An item with nothing on hand is worth nothing, even if
     // rounding left a few Rp behind.
-    prisma.rawIngredient.aggregate({ where: { stok: { gt: 0 } }, _sum: { hargaBeli: true } }),
+    prisma.rawIngredient.findMany({
+      where: { stok: { gt: 0 } },
+      select: { hargaBeli: true, inventoryCategory },
+    }),
+    prisma.packedStock.findMany({
+      where: { stok: { gt: 0 } },
+      select: {
+        stok: true,
+        costPerPack: true,
+        sourceIngredient: { select: { inventoryCategory } },
+      },
+    }),
     prisma.preparedIngredient.aggregate({
       where: { stok: { gt: 0 } },
       _sum: { totalCostBasis: true },
     }),
-    prisma.packedStock.findMany({
-      where: { stok: { gt: 0 } },
-      select: { stok: true, costPerPack: true },
-    }),
   ]);
 
-  // Rounded per pool, so the parts always add up to the total on screen.
-  const raw = Math.round(rawAgg._sum.hargaBeli ?? 0);
-  const repacked = Math.round(packs.reduce((sum, p) => sum + p.stok * (p.costPerPack ?? 0), 0));
-  const prepared = Math.round(preparedAgg._sum.totalCostBasis ?? 0);
-  return { raw, repacked, prepared, total: raw + repacked + prepared };
+  const value: InventoryValue = { raw: 0, repacked: 0, prepared: 0, total: 0 };
+  const categories = new Map<string, InventoryCategoryValue>();
+  const add = (
+    pool: "raw" | "repacked" | "prepared",
+    category: { name: string; inventoryType: string } | null,
+    amount: number
+  ) => {
+    if (amount === 0) return;
+    value[pool] += amount;
+    value.total += amount;
+    const { name, inventoryType } = category ?? NO_CATEGORY;
+    // The same name can exist under two inventory types.
+    const key = `${inventoryType}|${name}`;
+    const entry = categories.get(key) ?? { name, inventoryType, total: 0 };
+    entry.total += amount;
+    categories.set(key, entry);
+  };
+
+  for (const item of items) add("raw", item.inventoryCategory, item.hargaBeli ?? 0);
+  // Rounded per pack, so every grouping adds up to the same total.
+  for (const pack of packs) {
+    add(
+      "repacked",
+      pack.sourceIngredient.inventoryCategory,
+      Math.round(pack.stok * (pack.costPerPack ?? 0))
+    );
+  }
+  add("prepared", PREP_CATEGORY, preparedAgg._sum.totalCostBasis ?? 0);
+
+  return { value, byCategory: [...categories.values()].sort((a, b) => b.total - a.total) };
+}
+
+export async function getInventoryValue(): Promise<InventoryValue> {
+  return (await getInventoryBreakdown()).value;
 }

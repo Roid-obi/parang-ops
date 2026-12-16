@@ -60,14 +60,14 @@ interface NewPurchaseModalProps {
    * type" step, matching the reference's back-chevron header. */
   onBack?: () => void;
   /**
-   * Opens the modal with the supplier chosen and the first line already
-   * pointing at one Stock List item — how the Dashboard's Low Stock
-   * Watchlist hands off its "Purchase" action. Only the supplier and
-   * item are filled: Qty is what the person is actually here to decide,
+   * Opens the modal with the supplier chosen and one line per given
+   * Stock List item — how the Dashboard's Low Stock Watchlist and
+   * Dashboard Owner's shopping list hand off. Only the supplier and
+   * items are filled: Qty is what the person is actually here to decide,
    * and Price still auto-fills from the item's Stock List reference
    * exactly as it does when picked by hand.
    */
-  prefill?: { rawIngredientId: string; supplierId: string };
+  prefill?: { supplierId: string; rawIngredientIds: string[] };
 }
 
 /**
@@ -113,29 +113,27 @@ export default function NewPurchaseModal({
   }, []);
 
   /* Prefill has to wait for BOTH lists: the supplier drives which items
-   * the Item control will even offer, so seeding the line before the
+   * the Item control will even offer, so seeding the lines before the
    * ingredient list has arrived would leave the combobox showing a raw
    * id. Runs once — after that the form belongs to the user. */
   const prefilled = useRef(false);
   useEffect(() => {
     if (!prefill || prefilled.current) return;
     const supplier = suppliers.find((s) => s.id === prefill.supplierId);
-    const ingredient = ingredients.find((i) => i.id === prefill.rawIngredientId);
-    if (!supplier || !ingredient) return;
+    const picked = ingredients.filter((i) => prefill.rawIngredientIds.includes(i.id));
+    if (!supplier || picked.length === 0) return;
 
     prefilled.current = true;
     setForm((prev) => ({
       ...prev,
       supplierId: supplier.id,
-      items: [
-        {
-          rawIngredientId: ingredient.id,
-          quantity: "",
-          // Same auto-fill updateItem applies when an item is picked by
-          // hand — the Stock List reference price, per Purchase Unit.
-          pricePerUnit: ingredient.pricePerUnit ? String(ingredient.pricePerUnit) : "",
-        },
-      ],
+      items: picked.map((ingredient) => ({
+        rawIngredientId: ingredient.id,
+        quantity: "",
+        // Same auto-fill updateItem applies when an item is picked by
+        // hand — the Stock List reference price, per Purchase Unit.
+        pricePerUnit: ingredient.pricePerUnit ? String(ingredient.pricePerUnit) : "",
+      })),
     }));
   }, [prefill, ingredients, suppliers]);
 

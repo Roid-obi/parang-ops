@@ -3,12 +3,16 @@ import { Prisma, PurchasePaymentMethod } from "@prisma/client";
 import prisma from "../prismaClient";
 import { applyPurchase } from "../utils/rawIngredientStock";
 import { diffFields, logActivity } from "../utils/activityLog";
+import { jakartaDay } from "../utils/jakartaDate";
 
 const PAYMENT_METHODS = Object.values(PurchasePaymentMethod) as string[];
 const MAX_INVOICE_LENGTH = 100;
 /** The form shrinks photos to a few hundred KB; this only stops an
  * oversized one sent some other way (Vercel refuses bodies over 4.5 MB). */
 const MAX_RECEIPT_LENGTH = 3_000_000;
+/** One stock update per item: a long shopping list over a slow connection
+ * outlasts the app-wide 20 seconds. */
+const PURCHASE_TX_OPTIONS = { timeout: 60_000 };
 const RECEIPT_PATTERN = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
 
 const DETAIL_LOG_FIELDS = ["invoiceNo", "paymentMethod", "isPaid"] as const;
@@ -46,8 +50,7 @@ function parseReceipt(value: unknown): string | null {
  * `new Date("2026-11-30")` gives). Without one: today in Jakarta. */
 function parsePurchaseDate(value: unknown): Date {
   if (!value) {
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
-    return new Date(today);
+    return new Date(jakartaDay(new Date()));
   }
   const date = new Date(String(value));
   if (Number.isNaN(date.getTime())) throw new InputError("Tanggal pembelian tidak valid.");
@@ -282,19 +285,14 @@ export async function createPurchase(req: Request, res: Response) {
         },
       });
 
-      for (const line of lines) {
-        await applyPurchase(tx, line.rawIngredientId, {
-          quantity: line.quantity,
-          totalPrice: line.lineTotal,
-          purchasedBy,
-          purchasedAt,
-          supplier: supplier.supplierName,
-          note: `Purchase from ${supplier.supplierName}`,
-        });
-      }
+      await applyPurchase(
+        tx,
+        lines.map((line) => ({ ...line, totalPrice: line.lineTotal })),
+        { purchasedBy, purchasedAt, supplier: supplier.supplierName }
+      );
 
       return created;
-    });
+    }, PURCHASE_TX_OPTIONS);
 
     // Read back outside the transaction, which has a time limit.
     const purchase = await prisma.purchase.findUniqueOrThrow({
