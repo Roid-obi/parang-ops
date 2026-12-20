@@ -7,7 +7,8 @@ import {
   actualUsageWarnings,
   COMPLIANCE_BADGES,
   dateLabel,
-  FOOD_COST_WAITING_FOR,
+  FOOD_COST_TITLE,
+  foodCostView,
   formatPercent,
   IDLE_EVENT_LABELS,
   inventoryTypeTotals,
@@ -96,7 +97,7 @@ export function buildOwnerReport(data: OwnerDashboard): OwnerReport {
           inventorySummary(data),
           restockSummary(data),
           ...usageSummaries(data),
-          pending("Food Cost %", FOOD_COST_WAITING_FOR),
+          foodCostSummary(data),
         ],
       },
       { name: "Persediaan per Kategori", tables: [inventoryByCategory(data)] },
@@ -217,6 +218,30 @@ function usageSummaries({ materialUsage: usage }: OwnerDashboard): ReportTable[]
       boldRows: [2],
     },
   ];
+}
+
+function foodCostSummary(data: OwnerDashboard): ReportTable {
+  const view = foodCostView(data);
+  if (!view.ready) return pending(FOOD_COST_TITLE, view.waitingFor);
+
+  const { ratio, cost, revenue, badge, warnings, note } = view;
+  return {
+    title: FOOD_COST_TITLE,
+    notes: [
+      note,
+      `Pendapatan bersih = omzet setelah selisih kas dan EDC, dikurangi PBJT ${formatRupiah(revenue.pbjt)}.`,
+      ...warnings,
+    ],
+    head: SUMMARY_HEAD,
+    rows: [
+      ["Food cost", ratio === null ? "Belum ada pendapatan" : percent(ratio)],
+      ["HPP aktual", rupiah(cost)],
+      ["Pendapatan bersih", rupiah(revenue.netRevenue)],
+      ["Batas dari Keuangan", percent(revenue.foodCostLimit)],
+      ["Status", badge ?? "Belum bisa dinilai"],
+    ],
+    boldRows: [0],
+  };
 }
 
 function inventoryByCategory(data: OwnerDashboard): ReportTable {

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import TopBar from "../components/TopBar";
 import NewPurchaseModal from "../components/NewPurchaseModal";
-import { BigNumber, Card, DetailRow, PendingCard } from "../components/ownerDashboard/Card";
+import { BigNumber, Card, DetailRow } from "../components/ownerDashboard/Card";
 import ComplianceList from "../components/ownerDashboard/ComplianceList";
 import DownloadButtons from "../components/ownerDashboard/DownloadButtons";
+import FoodCostCard from "../components/ownerDashboard/FoodCostCard";
 import IdleStockCard from "../components/ownerDashboard/IdleStockCard";
 import MaterialUsageCards from "../components/ownerDashboard/MaterialUsageCards";
 import PriceIncreaseCard from "../components/ownerDashboard/PriceIncreaseCard";
@@ -12,7 +13,6 @@ import RestockList from "../components/ownerDashboard/RestockList";
 import WasteCard from "../components/ownerDashboard/WasteCard";
 import {
   dateLabel,
-  FOOD_COST_WAITING_FOR,
   inventoryTypeTotals,
   isUsageComplete,
   monthLabel,
@@ -241,11 +241,7 @@ function Cards({ data, onPurchase }: CardsProps) {
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
         <MaterialUsageCards usage={data.materialUsage} />
-        <PendingCard
-          title="Food Cost %"
-          question="Berapa persen omzet habis untuk bahan?"
-          waitingFor={FOOD_COST_WAITING_FOR}
-        />
+        <FoodCostCard data={data} />
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

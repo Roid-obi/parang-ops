@@ -42,6 +42,8 @@ export type MaterialUsage =
       ready: true;
       opening: { countedAt: string; value: number };
       closing: { countedAt: string; value: number };
+      /** The trading days the two counts enclose, "YYYY-MM-DD". */
+      period: { firstDay: string; lastDay: string };
       purchases: number;
       /** opening + purchases - closing */
       actual: number;
@@ -55,6 +57,36 @@ export type MaterialUsage =
         unpricedCount: number;
       } | null;
       daysWithoutImport: number;
+    };
+
+/** Pendapatan bersih Kopi Parang Keuangan recorded for some days. */
+export interface KeuanganRevenue {
+  /** "YYYY-MM-DD" */
+  from: string;
+  to: string;
+  /** Takings after cash and EDC differences, less PBJT. */
+  netRevenue: number;
+  pbjt: number;
+  days: number;
+  daysWithRevenue: number;
+  notOkDays: number;
+  /** 0.35 = 35% */
+  foodCostLimit: number;
+  /** Last day of the last closed month. Null = nothing closed yet. */
+  closedThrough: string | null;
+}
+
+/** HPP aktual divided by Keuangan's revenue for the same days. */
+export type FoodCost =
+  | { status: "WAITING_USAGE" }
+  | { status: "NOT_CONFIGURED" }
+  | { status: "UNAVAILABLE"; reason: string }
+  | {
+      status: "READY";
+      cost: number;
+      revenue: KeuanganRevenue;
+      /** Null = no revenue recorded for those days. */
+      ratio: number | null;
     };
 
 export interface OwnerDashboard {
@@ -89,6 +121,7 @@ export interface OwnerDashboard {
     }[];
   };
   materialUsage: MaterialUsage;
+  foodCost: FoodCost;
   priceIncreases: {
     /** Items bought this month that also have an earlier purchase. */
     comparedCount: number;

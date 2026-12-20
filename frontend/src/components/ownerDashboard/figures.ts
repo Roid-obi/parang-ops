@@ -1,4 +1,9 @@
-import { ComplianceStatus, MaterialUsage, OwnerDashboard } from "../../types/ownerDashboard";
+import {
+  ComplianceStatus,
+  KeuanganRevenue,
+  MaterialUsage,
+  OwnerDashboard,
+} from "../../types/ownerDashboard";
 import { formatPurchaseDate } from "../purchases/format";
 
 // Wording and calculations shared by the cards and the downloaded report,
@@ -25,7 +30,8 @@ export const IDLE_EVENT_LABELS: Record<
 
 export const ACTUAL_USAGE_TITLE = "Pemakaian Bahan (HPP Aktual)";
 export const USAGE_VARIANCE_TITLE = "HPP Teoritis vs Aktual";
-export const FOOD_COST_WAITING_FOR = "setelah terhubung dengan app Keuangan";
+export const FOOD_COST_TITLE = "Food Cost %";
+export const FOOD_COST_QUESTION = "Berapa persen pendapatan habis untuk bahan?";
 export const NO_IMPORT_WAITING_FOR = "belum ada impor penjualan Majoo untuk tanggal ini";
 
 /** `month` is "YYYY-MM". */
@@ -134,5 +140,71 @@ export function usageVariance({ theoretical, actual, daysWithoutImport }: ReadyU
     ofRevenue,
     badge,
     warning: gaps.length > 0 ? `HPP teoritis terlalu kecil karena ada ${gaps.join(", ")}.` : null,
+  };
+}
+
+/** "1 Desember 2026" to "14 Desember 2026", from "YYYY-MM-DD" days. */
+function dayRangeLabel(from: string, to: string) {
+  return from === to ? dateLabel(from) : `${dateLabel(from)} sampai ${dateLabel(to)}`;
+}
+
+/** Keuangan has closed the books for every day of the revenue. */
+function isFinal({ to, closedThrough }: KeuanganRevenue) {
+  return closedThrough !== null && closedThrough >= to;
+}
+
+export type FoodCostView =
+  | { ready: false; waitingFor: string }
+  | {
+      ready: true;
+      note: string;
+      ratio: number | null;
+      cost: number;
+      revenue: KeuanganRevenue;
+      badge: { text: string; tone: "success" | "danger" } | null;
+      warnings: string[];
+    };
+
+/** Food Cost %: HPP aktual over Keuangan's pendapatan bersih for the
+ * same days, against Keuangan's limit. */
+export function foodCostView({ foodCost, materialUsage }: OwnerDashboard): FoodCostView {
+  if (foodCost.status === "WAITING_USAGE") {
+    return {
+      ready: false,
+      waitingFor: materialUsage.ready ? "setelah dua stok opname lengkap" : usageWaitingFor(materialUsage),
+    };
+  }
+  if (foodCost.status === "NOT_CONFIGURED") {
+    return { ready: false, waitingFor: "koneksi ke app Keuangan belum diatur di server" };
+  }
+  if (foodCost.status === "UNAVAILABLE") {
+    return { ready: false, waitingFor: `pendapatan dari app Keuangan belum bisa diambil: ${foodCost.reason}` };
+  }
+
+  const { revenue, ratio, cost } = foodCost;
+  const emptyDays = revenue.days - revenue.daysWithRevenue;
+  const warnings = [
+    !isFinal(revenue) &&
+      "Angka sementara: Keuangan belum tutup buku untuk semua tanggal ini, jadi pendapatannya masih bisa berubah.",
+    emptyDays > 0 &&
+      `${emptyDays} hari belum ada omzet di Keuangan (abaikan bila kedai tutup).`,
+    revenue.notOkDays > 0 &&
+      `${revenue.notOkDays} hari omzet di Keuangan belum direalisasi atau perlu dicek.`,
+    cost < 0 && "HPP aktual minus, jadi persentasenya belum bisa dipakai.",
+  ].filter((warning): warning is string => Boolean(warning));
+
+  return {
+    ready: true,
+    note: `Pendapatan dari app Keuangan, ${dayRangeLabel(revenue.from, revenue.to)}`,
+    ratio,
+    cost,
+    revenue,
+    badge:
+      ratio === null || cost < 0
+        ? null
+        : ratio > revenue.foodCostLimit
+          ? { text: "DI ATAS BATAS", tone: "danger" }
+          : { text: "DALAM BATAS", tone: "success" },
+    warnings,
   };
 }
