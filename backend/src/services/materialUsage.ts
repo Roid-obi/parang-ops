@@ -33,6 +33,8 @@ export type MaterialUsage =
       ready: true;
       opening: CountPoint;
       closing: CountPoint;
+      /** The trading days the two counts enclose, "YYYY-MM-DD". */
+      period: { firstDay: string; lastDay: string };
       /** Bought between the two counts. */
       purchases: number;
       /** HPP aktual: opening + purchases - closing. */
@@ -206,6 +208,7 @@ export async function getMaterialUsage(from: Date, to: Date): Promise<MaterialUs
 
   const openingDay = lastDayBefore(opening.countedAt);
   const firstDay = new Date(new Date(openingDay).getTime() + DAY_MS).toISOString().slice(0, 10);
+  const lastDay = lastDayBefore(closing.countedAt);
   const [purchases, unpriced, { theoretical, daysWithoutImport }] = await Promise.all([
     getPurchasesBetween(opening.countedAt, closing.countedAt),
     prisma.stockOpnameItem.findMany({
@@ -213,13 +216,14 @@ export async function getMaterialUsage(from: Date, to: Date): Promise<MaterialUs
       distinct: ["itemType", "itemId"],
       select: { itemId: true },
     }),
-    getTheoreticalUsage(firstDay, lastDayBefore(closing.countedAt)),
+    getTheoreticalUsage(firstDay, lastDay),
   ]);
 
   return {
     ready: true,
     opening: { countedAt: opening.countedAt, value: opening.valueAfter },
     closing: { countedAt: closing.countedAt, value: closing.valueAfter },
+    period: { firstDay, lastDay },
     purchases,
     actual: opening.valueAfter + purchases - closing.valueAfter,
     unpricedItemCount: unpriced.length,

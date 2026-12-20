@@ -29,6 +29,8 @@ import stockOpnameRoutes from "./routes/stockOpnameRoutes";
 import { getOwnerDashboard } from "./controllers/ownerDashboardController";
 import { snapshotBeforeChanges } from "./middleware/dailySnapshot";
 import { requireAuth, requirePasswordChanged, requireRole } from "./middleware/auth";
+import { requireIntegrationKey } from "./middleware/integrationKey";
+import { getMonthlySummaryForKeuangan } from "./controllers/integrationController";
 
 const app = express();
 
@@ -73,7 +75,11 @@ app.get("/health", (_req, res) => {
   res.json({ status: "ok", service: "parang-ops-backend" });
 });
 
-// Login is the only public endpoint. Everything mounted after the
+// Kopi Parang Keuangan, server to server: a shared key instead of a login.
+app.get("/api/integration/monthly-summary", requireIntegrationKey, getMonthlySummaryForKeuangan);
+
+// Apart from the key-protected integration above, login is the only
+// public endpoint. Everything mounted after the
 // requireAuth line answers 401 without a valid session, and 403 while a
 // temporary password still has to be changed.
 app.use("/api/auth", authRoutes);

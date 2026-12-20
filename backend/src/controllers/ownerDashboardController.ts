@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { getAdminCompliance } from "../services/adminCompliance";
 import { getInventoryForMonth } from "../services/inventoryHistory";
+import { getFoodCost } from "../services/foodCost";
 import { getIdleStock } from "../services/idleStock";
 import { getMaterialUsage } from "../services/materialUsage";
 import { getPriceIncreases } from "../services/priceIncreases";
@@ -19,6 +20,7 @@ const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
  * increases, waste, invoice numbers and inventory value follow `month`
  * (default: this month in Jakarta); `inventoryBasis` says which moment the
  * value is for. The restock list and idle stock are always as of now.
+ * Food Cost % asks Kopi Parang Keuangan for the revenue (services/foodCost.ts).
  */
 export async function getOwnerDashboard(req: Request, res: Response) {
   try {
@@ -50,7 +52,10 @@ export async function getOwnerDashboard(req: Request, res: Response) {
       getIdleStock(),
       getLastCompleteOpname(),
     ]);
-    const compliance = await getAdminCompliance(purchases, waste.count, lastOpname);
+    const [compliance, foodCost] = await Promise.all([
+      getAdminCompliance(purchases, waste.count, lastOpname),
+      getFoodCost(materialUsage),
+    ]);
 
     res.json({
       month,
@@ -63,6 +68,7 @@ export async function getOwnerDashboard(req: Request, res: Response) {
       waste,
       priceIncreases,
       materialUsage,
+      foodCost,
       inventory: inventory.breakdown,
       inventoryBasis: inventory.basis,
       lastOpname,
