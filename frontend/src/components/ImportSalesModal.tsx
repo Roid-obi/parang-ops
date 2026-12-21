@@ -1,7 +1,12 @@
 import { useRef, useState } from "react";
 import { X, Upload, FileSpreadsheet } from "lucide-react";
-import { parseSalesReportFile, createSalesImport } from "../api/salesImports";
-import { ParsedSalesImport } from "../types/salesImport";
+import {
+  createRunchiseImport,
+  createSalesImport,
+  ParsedSalesFile,
+  parseSalesReportFile,
+} from "../api/salesImports";
+import { stockPostingNotice } from "../utils/stockPosting";
 
 function formatRupiah(value: number) {
   return `Rp ${Math.round(value).toLocaleString("id-ID")}`;
@@ -19,7 +24,8 @@ interface ImportSalesModalProps {
 }
 
 /**
- * Imports a Majoo "Laporan Penjualan Produk" .xlsx export — parsed
+ * Imports a Runchise "Daftar Penjualan" export (products and options in
+ * one file) or a Majoo "Laporan Penjualan Produk" one — parsed
  * entirely client-side (see api/salesImports.ts's
  * parseSalesReportFile), then shown as a preview before actually
  * submitting, since a bad/wrong-file parse should be obvious before
@@ -29,22 +35,26 @@ interface ImportSalesModalProps {
  */
 export default function ImportSalesModal({ onClose, onImported }: ImportSalesModalProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [parsed, setParsed] = useState<ParsedSalesImport | null>(null);
+  const [file, setFile] = useState<ParsedSalesFile | null>(null);
+  const parsed = file?.sales ?? null;
+  const runchise = file?.source === "runchise" ? file : null;
   const [parseError, setParseError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** Set once the import is saved but needs attention. */
+  const [notice, setNotice] = useState<string | null>(null);
 
   async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const picked = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (!picked) return;
 
+    setNotice(null);
     setParseError(null);
     setSubmitError(null);
-    setParsed(null);
+    setFile(null);
     try {
-      const result = await parseSalesReportFile(file);
-      setParsed(result);
+      setFile(await parseSalesReportFile(picked));
     } catch (err) {
       setParseError(
         err instanceof Error ? err.message : "Failed to read this file — make sure it's a valid .xlsx."
@@ -53,13 +63,18 @@ export default function ImportSalesModal({ onClose, onImported }: ImportSalesMod
   }
 
   async function handleConfirm() {
-    if (!parsed) return;
+    if (!file) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
-      await createSalesImport(parsed);
+      const { stockPosting } =
+        file.source === "runchise"
+          ? await createRunchiseImport(file)
+          : await createSalesImport(file.sales);
       onImported();
-      onClose();
+      const message = stockPostingNotice(stockPosting);
+      if (message) setNotice(message);
+      else onClose();
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "Failed to import this file.");
     } finally {
@@ -84,8 +99,9 @@ export default function ImportSalesModal({ onClose, onImported }: ImportSalesMod
 
         <div className="px-4 sm:px-6 py-5 space-y-4">
           <p className="text-sm text-parang-subtle">
-            Upload Majoo's "Laporan Penjualan Produk" export for one period (usually a calendar
-            month). Overlapping periods are rejected automatically to avoid double-counting.
+            Upload Runchise's "Daftar Penjualan" export, grouped "Per Item", once the day is over.
+            Majoo's "Laporan Penjualan Produk" also works. Overlapping periods are rejected to avoid
+            double-counting.
           </p>
 
           <input
@@ -120,7 +136,7 @@ export default function ImportSalesModal({ onClose, onImported }: ImportSalesMod
                 <button
                   type="button"
                   onClick={() => {
-                    setParsed(null);
+                    setFile(null);
                     setSubmitError(null);
                   }}
                   className="ml-auto text-xs font-medium text-parang-subtle hover:text-parang-text shrink-0"
@@ -140,10 +156,12 @@ export default function ImportSalesModal({ onClose, onImported }: ImportSalesMod
                 </div>
                 <div>
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-parang-subtle mb-0.5">
-                    Gross Profit
+                    {runchise ? "Cancelled" : "Gross Profit"}
                   </p>
                   <p className="text-sm font-bold text-parang-text">
-                    {formatRupiah(parsed.totalLabaKotor)}
+                    {runchise
+                      ? runchise.cancelledQty.toLocaleString("id-ID")
+                      : formatRupiah(parsed.totalLabaKotor)}
                   </p>
                 </div>
                 <div>
@@ -160,12 +178,32 @@ export default function ImportSalesModal({ onClose, onImported }: ImportSalesMod
                 {parsed.rows.length} product{parsed.rows.length === 1 ? "" : "s"} found in this
                 report.
               </p>
+              {runchise?.extras && (
+                <p className="text-xs text-parang-subtle">
+                  Options: {runchise.extras.rows.map((r) => `${r.subExtraName} ${r.quantity}`).join(", ")}
+                </p>
+              )}
+              {runchise && runchise.linesToCheck.length > 0 && (
+                <div className="rounded-md bg-accent-warningBg/50 px-3 py-2 text-xs text-parang-text">
+                  <p className="font-semibold">Check the option counts before importing:</p>
+                  <ul className="mt-1 max-h-32 list-disc overflow-y-auto pl-4">
+                    {runchise.linesToCheck.map((line, i) => (
+                      <li key={i}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
 
           {parseError && (
             <p className="text-sm text-status-low bg-status-lowBg rounded-md px-3 py-2">
               {parseError}
+            </p>
+          )}
+          {notice && (
+            <p className="text-sm text-parang-text bg-accent-warningBg rounded-md px-3 py-2">
+              {notice}
             </p>
           )}
           {submitError && (
@@ -181,12 +219,12 @@ export default function ImportSalesModal({ onClose, onImported }: ImportSalesMod
             onClick={onClose}
             className="px-4 py-2 rounded-md border border-parang-outline text-parang-text text-sm font-medium hover:bg-white"
           >
-            Cancel
+            {notice ? "Tutup" : "Cancel"}
           </button>
           <button
             type="button"
             onClick={handleConfirm}
-            disabled={!parsed || submitting}
+            disabled={!parsed || submitting || notice !== null}
             className="px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep disabled:opacity-50"
           >
             {submitting ? "Importing..." : "Import"}

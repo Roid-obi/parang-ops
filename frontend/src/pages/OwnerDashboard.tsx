@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import TopBar from "../components/TopBar";
-import NewPurchaseModal from "../components/NewPurchaseModal";
+import { DatabaseTab } from "../types/navigation";
+import { setPurchasePrefill } from "../utils/purchasePrefill";
 import { BigNumber, Card, DetailRow } from "../components/ownerDashboard/Card";
 import ComplianceList from "../components/ownerDashboard/ComplianceList";
 import DownloadButtons from "../components/ownerDashboard/DownloadButtons";
@@ -40,15 +41,11 @@ function recentMonths(): string[] {
 
 /** Dashboard Owner: Pembelian & Persediaan, the admin's work read in one
  * screen. Card order follows the owner's brief. */
-export default function OwnerDashboardPage() {
+export default function OwnerDashboardPage({ onNavigateTab }: { onNavigateTab: (tab: DatabaseTab) => void }) {
   const [months] = useState(recentMonths);
   const [month, setMonth] = useState(months[0]);
   const [data, setData] = useState<OwnerDashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [purchase, setPurchase] = useState<{
-    supplierId: string;
-    rawIngredientIds: string[];
-  } | null>(null);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -125,21 +122,15 @@ export default function OwnerDashboardPage() {
       {data && !loading ? (
         <Cards
           data={data}
-          onPurchase={(supplierId, rawIngredientIds) =>
-            setPurchase({ supplierId, rawIngredientIds })
-          }
+          onPurchase={(supplierId, rawIngredientIds) => {
+            setPurchasePrefill({ supplierId, rawIngredientIds });
+            onNavigateTab("belanja");
+          }}
         />
       ) : (
         !error && <p className="text-sm text-parang-subtle">Memuat {monthLabel(month)}...</p>
       )}
 
-      {purchase && (
-        <NewPurchaseModal
-          prefill={purchase}
-          onClose={() => setPurchase(null)}
-          onSaved={() => load()}
-        />
-      )}
     </main>
   );
 }
@@ -263,7 +254,7 @@ function Cards({ data, onPurchase }: CardsProps) {
         <Card
           id={RESTOCK_SECTION_ID}
           title="Daftar Belanja"
-          note="Buka supplier, centang barang, lalu isi form pembelian."
+          note="Pilih supplier, centang barang, lalu catat di portal Pembelian."
         >
           <RestockList items={restock} onPurchase={onPurchase} />
         </Card>

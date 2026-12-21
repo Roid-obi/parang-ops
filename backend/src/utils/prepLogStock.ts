@@ -136,7 +136,13 @@ export async function applyPrepLogInputEffect(
       }
 
       const weightConsumed = input.quantity * packedStock.weightPerPack;
-      const costAtUse = Math.round(packedStockCosts(packedStock).current * weightConsumed);
+      // What the pack cost when it was made: its source may be used up by
+      // now, and would make the batch look free.
+      const costAtUse = Math.round(
+        packedStock.costPerPack != null
+          ? packedStock.costPerPack * input.quantity
+          : packedStockCosts(packedStock).current * weightConsumed
+      );
       totalRawCost += costAtUse;
       breakdown.push({ sourceType: "REPACKED", packedStockId: input.packedStockId, costAtUse });
 

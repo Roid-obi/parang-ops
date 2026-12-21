@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { pathForTab } from "../utils/tabRoutes";
 import { BREAKPOINTS, useMediaQuery } from "../hooks/useMediaQuery";
 import {
   Gauge,
+  Receipt,
+  PackageSearch,
+  ChartColumn,
   LayoutGrid,
   FileText,
   PanelLeftClose,
@@ -31,11 +34,16 @@ import {
   X,
   UserCog,
   KeyRound,
+  CookingPot,
+  ListChecks,
+  PackageCheck,
+  PackageOpen,
+  ShoppingBasket,
 } from "lucide-react";
 import { DatabaseTab } from "../types/navigation";
 import { useAuth } from "../context/AuthContext";
 import { canOpenTab } from "../utils/permissions";
-import { ROLE_LABELS } from "../types/auth";
+import { ROLE_LABELS, TASK_LABELS } from "../types/auth";
 import ChangePasswordModal from "./auth/ChangePasswordModal";
 
 interface SidebarProps {
@@ -67,6 +75,20 @@ interface Leaf {
  * whole sidebar's collapsed-icon-rail mode (still supported, see
  * `collapsed` below).
  */
+const PORTAL_LEAVES: Leaf[] = [
+  { key: "cek-harian", icon: <ListChecks className="w-4 h-4" />, label: "Pemeriksaan Harian" },
+  { key: "belanja", icon: <ShoppingBasket className="w-4 h-4" />, label: "Pembelian" },
+  { key: "terima-barang", icon: <PackageCheck className="w-4 h-4" />, label: "Penerimaan Barang" },
+  { key: "kerja-repack", icon: <PackageOpen className="w-4 h-4" />, label: "Repack" },
+  { key: "kerja-prep", icon: <CookingPot className="w-4 h-4" />, label: "Prep" },
+];
+
+const MANAGE_LEAVES: Leaf[] = [
+  { key: "kelola-pembelian", icon: <Receipt className="w-4 h-4" />, label: "Rekap Pembelian" },
+  { key: "kelola-repack", icon: <PackageSearch className="w-4 h-4" />, label: "Rekap Repack" },
+  { key: "kelola-prep", icon: <ChartColumn className="w-4 h-4" />, label: "Rekap Prep" },
+];
+
 const NAVIGATION_LEAVES: Leaf[] = [
   { key: "dashboard", icon: <LayoutGrid className="w-4 h-4" />, label: "Dashboard" },
   { key: "owner-dashboard", icon: <Gauge className="w-4 h-4" />, label: "Dashboard Owner" },
@@ -107,10 +129,22 @@ const OPERATIONS_LEAVES: Leaf[] = [
   { key: "activity-log", icon: <History className="w-4 h-4" />, label: "Activity Log" },
 ];
 
+const SECTIONS: { label: string; leaves: Leaf[] }[] = [
+  { label: "Portal Kerja", leaves: PORTAL_LEAVES },
+  { label: "Manajemen Operasional", leaves: MANAGE_LEAVES },
+  { label: "Navigation", leaves: NAVIGATION_LEAVES },
+  { label: "Master Data", leaves: [...MASTER_DATA_LEAVES, ...MASTER_DATA_TAIL_LEAVES] },
+  { label: "Inventory", leaves: INVENTORY_LEAVES },
+  { label: "Staff", leaves: STAFF_LEAVES },
+  { label: "Operations", leaves: OPERATIONS_LEAVES },
+];
+
 /** Every navigable (non-inert) leaf, flattened in the same order as
  * the expanded groups below — used for the collapsed icon rail, which
  * has no room to print group labels. */
 const ALL_LEAVES: Leaf[] = [
+  ...PORTAL_LEAVES,
+  ...MANAGE_LEAVES,
   ...NAVIGATION_LEAVES,
   ...MASTER_DATA_LEAVES,
   ...MASTER_DATA_TAIL_LEAVES,
@@ -144,7 +178,10 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
   const { lock, user } = useAuth();
   // Menu items this account's role can't open are hidden. The server
   // refuses those pages anyway (403); hiding them just avoids dead ends.
-  const allow = (leaf: Leaf) => canOpenTab(user?.role, leaf.key);
+  const allow = (leaf: Leaf) => canOpenTab(user, leaf.key);
+  const sections = SECTIONS.map(({ label, leaves }) => ({ label, leaves: leaves.filter(allow) })).filter(
+    ({ leaves }) => leaves.length > 0
+  );
   const [changingPassword, setChangingPassword] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   const [userCollapsed, setCollapsed] = useState(() => {
@@ -210,7 +247,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="-ml-1.5 p-1.5 rounded-md text-parang-neutral hover:bg-gray-100"
+          className="-ml-3 flex h-12 w-12 items-center justify-center rounded-md text-parang-neutral hover:bg-gray-100"
           aria-label="Open menu"
           aria-expanded={drawerOpen}
         >
@@ -296,78 +333,21 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
       ) : (
         /* --- Expanded: five flat, always-visible sections --- */
         <nav className="flex-1 px-3.5 mt-1 space-y-0.5 text-sm overflow-y-auto no-scrollbar">
-          <SectionLabel>Navigation</SectionLabel>
-          {NAVIGATION_LEAVES.filter(allow).map((leaf) => (
-            <NavItem
-              key={leaf.key}
-              icon={leaf.icon}
-              label={leaf.label}
-              active={activePage === leaf.key}
-              href={pathForTab(leaf.key)}
-              onClick={() => go(leaf.key)}
-            />
-          ))}
-
-          <SectionDivider />
-          <SectionLabel>Master Data</SectionLabel>
-          {MASTER_DATA_LEAVES.filter(allow).map((leaf) => (
-            <NavItem
-              key={leaf.key}
-              icon={leaf.icon}
-              label={leaf.label}
-              active={activePage === leaf.key}
-              href={pathForTab(leaf.key)}
-              onClick={() => go(leaf.key)}
-            />
-          ))}
-          {MASTER_DATA_TAIL_LEAVES.filter(allow).map((leaf) => (
-            <NavItem
-              key={leaf.key}
-              icon={leaf.icon}
-              label={leaf.label}
-              active={activePage === leaf.key}
-              href={pathForTab(leaf.key)}
-              onClick={() => go(leaf.key)}
-            />
-          ))}
-
-          <SectionDivider />
-          <SectionLabel>Inventory</SectionLabel>
-          {INVENTORY_LEAVES.filter(allow).map((leaf) => (
-            <NavItem
-              key={leaf.key}
-              icon={leaf.icon}
-              label={leaf.label}
-              active={activePage === leaf.key}
-              href={pathForTab(leaf.key)}
-              onClick={() => go(leaf.key)}
-            />
-          ))}
-
-          <SectionDivider />
-          <SectionLabel>Staff</SectionLabel>
-          {STAFF_LEAVES.filter(allow).map((leaf) => (
-            <NavItem
-              key={leaf.key}
-              icon={leaf.icon}
-              label={leaf.label}
-              active={activePage === leaf.key}
-              href={pathForTab(leaf.key)}
-              onClick={() => go(leaf.key)}
-            />
-          ))}
-
-          <SectionDivider />
-          <SectionLabel>Operations</SectionLabel>
-          {OPERATIONS_LEAVES.filter(allow).map((leaf) => (
-            <NavItem
-              key={leaf.key}
-              icon={leaf.icon}
-              label={leaf.label}
-              active={activePage === leaf.key}
-              href={pathForTab(leaf.key)}
-              onClick={() => go(leaf.key)}
-            />
+          {sections.map(({ label, leaves }, index) => (
+            <Fragment key={label}>
+              {index > 0 && <SectionDivider />}
+              <SectionLabel>{label}</SectionLabel>
+              {leaves.map((leaf) => (
+                <NavItem
+                  key={leaf.key}
+                  icon={leaf.icon}
+                  label={leaf.label}
+                  active={activePage === leaf.key}
+                  href={pathForTab(leaf.key)}
+                  onClick={() => go(leaf.key)}
+                />
+              ))}
+            </Fragment>
           ))}
         </nav>
       )}
@@ -395,7 +375,7 @@ export default function Sidebar({ activePage, onNavigate }: SidebarProps) {
                   {user.displayName}
                 </p>
                 <p className="truncate text-xs text-parang-subtle">
-                  {user.username} · {ROLE_LABELS[user.role]}
+                  {user.username} · {user.tasks.map((task) => TASK_LABELS[task]).join(", ") || ROLE_LABELS[user.role]}
                 </p>
               </div>
             )}

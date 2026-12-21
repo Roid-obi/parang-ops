@@ -1,50 +1,17 @@
 import { Request, Response } from "express";
-import { Prisma, PurchasePaymentMethod } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
+import { stockTransaction } from "../utils/stockLock";
 import { applyPurchase } from "../utils/rawIngredientStock";
 import { diffFields, logActivity } from "../utils/activityLog";
 import { jakartaDay } from "../utils/jakartaDate";
+import { InputError, parseInvoiceNo, parsePaymentMethod, parseReceipt } from "../utils/purchaseInput";
 
-const PAYMENT_METHODS = Object.values(PurchasePaymentMethod) as string[];
-const MAX_INVOICE_LENGTH = 100;
-/** The form shrinks photos to a few hundred KB; this only stops an
- * oversized one sent some other way (Vercel refuses bodies over 4.5 MB). */
-const MAX_RECEIPT_LENGTH = 3_000_000;
 /** One stock update per item: a long shopping list over a slow connection
  * outlasts the app-wide 20 seconds. */
 const PURCHASE_TX_OPTIONS = { timeout: 60_000 };
-const RECEIPT_PATTERN = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
 
 const DETAIL_LOG_FIELDS = ["invoiceNo", "paymentMethod", "isPaid"] as const;
-
-/** A problem with the request itself, reported to the user as a 400. */
-class InputError extends Error {}
-
-function parsePaymentMethod(value: unknown): PurchasePaymentMethod {
-  if (typeof value !== "string" || !PAYMENT_METHODS.includes(value)) {
-    throw new InputError("Pilih cara bayar: Tunai, Transfer, atau Utang.");
-  }
-  return value as PurchasePaymentMethod;
-}
-
-function parseInvoiceNo(value: unknown): string | null {
-  if (value === undefined || value === null) return null;
-  if (typeof value !== "string") throw new InputError("No. nota tidak valid.");
-  const trimmed = value.trim();
-  if (trimmed.length > MAX_INVOICE_LENGTH) {
-    throw new InputError(`No. nota maksimal ${MAX_INVOICE_LENGTH} karakter.`);
-  }
-  return trimmed || null;
-}
-
-function parseReceipt(value: unknown): string | null {
-  if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string" || value.length > MAX_RECEIPT_LENGTH) {
-    throw new InputError("Foto nota terlalu besar.");
-  }
-  if (!RECEIPT_PATTERN.test(value)) throw new InputError("Foto nota harus berupa gambar.");
-  return value;
-}
 
 /** Purchase dates are calendar days, stored as midnight UTC (what
  * `new Date("2026-11-30")` gives). Without one: today in Jakarta. */
@@ -259,7 +226,7 @@ export async function createPurchase(req: Request, res: Response) {
     if (!supplier) throw new InputError("Supplier tidak ditemukan. Pilih ulang dari daftar.");
 
     const isPaid = paymentMethod !== "CREDIT";
-    const { id } = await prisma.$transaction(async (tx) => {
+    const { id } = await stockTransaction(async (tx) => {
       const created = await tx.purchase.create({
         data: {
           supplier: supplier.supplierName,
@@ -313,6 +280,7 @@ export async function createPurchase(req: Request, res: Response) {
  * Completes the paperwork of a recorded purchase: settle a credit
  * purchase, or fill in what older ones never had. Items, amounts and date
  * are not editable here, because they have already moved stock and cost.
+ * The receipt photo is the proof of the purchase: replaceable, never removable.
  */
 export async function updatePurchaseDetails(req: Request, res: Response) {
   try {
@@ -349,6 +317,9 @@ export async function updatePurchaseDetails(req: Request, res: Response) {
 
     const receiptPhoto =
       body.receiptPhoto === undefined ? undefined : parseReceipt(body.receiptPhoto);
+    if (receiptPhoto === null) {
+      throw new InputError("Foto nota hanya dapat diganti, tidak dapat dihapus.");
+    }
 
     const updated = await prisma.$transaction(async (tx) => {
       if (receiptPhoto) {
@@ -357,8 +328,6 @@ export async function updatePurchaseDetails(req: Request, res: Response) {
           create: { purchaseId: existing.id, image: receiptPhoto },
           update: { image: receiptPhoto },
         });
-      } else if (receiptPhoto === null) {
-        await tx.purchaseReceipt.deleteMany({ where: { purchaseId: existing.id } });
       }
       const purchase = await tx.purchase.update({
         where: { id: existing.id },
@@ -367,9 +336,7 @@ export async function updatePurchaseDetails(req: Request, res: Response) {
       });
 
       const changes = diffFields(existing, purchase, DETAIL_LOG_FIELDS);
-      if (receiptPhoto !== undefined) {
-        changes.push({ field: "receiptPhoto", from: null, to: receiptPhoto ? "diganti" : "dihapus" });
-      }
+      if (receiptPhoto) changes.push({ field: "receiptPhoto", from: null, to: "diganti" });
       await logActivity(tx, {
         entityType: "Purchase",
         entityId: purchase.id,

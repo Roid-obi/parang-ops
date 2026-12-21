@@ -5,7 +5,7 @@ import KPICard from "../components/KPICard";
 import ChartCard from "../components/ChartCard";
 import CapsuleBadge from "../components/CapsuleBadge";
 import Pagination from "../components/Pagination";
-import NewPurchaseModal from "../components/NewPurchaseModal";
+import { setPurchasePrefill } from "../utils/purchasePrefill";
 import SankeyDiagram from "../components/charts/SankeyDiagram";
 import MonthPicker from "../components/dashboard/MonthPicker";
 import { fetchDashboard } from "../api/dashboard";
@@ -213,7 +213,6 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
   const [error, setError] = useState<string | null>(null);
   const [watchlistPage, setWatchlistPage] = useState(1);
   /** The watchlist row whose "Purchase" action opened New Purchase. */
-  const [purchasingItem, setPurchasingItem] = useState<LowStockRow | null>(null);
 
   // Aborting the in-flight request on every month change keeps a slow
   // response from landing after (and overwriting) a newer one.
@@ -519,7 +518,11 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
                               a form that couldn't offer the item. */}
                           <button
                             type="button"
-                            onClick={() => setPurchasingItem(item)}
+                            onClick={() => {
+                              if (!item.supplierId) return;
+                              setPurchasePrefill({ supplierId: item.supplierId, rawIngredientIds: [item.id] });
+                              onNavigateTab("belanja");
+                            }}
                             disabled={!item.supplierId}
                             title={
                               item.supplierId
@@ -679,18 +682,6 @@ export default function DashboardPage({ onNavigateTab }: DashboardPageProps) {
           </div>
         )}
 
-        {purchasingItem?.supplierId && (
-          <NewPurchaseModal
-            prefill={{
-              supplierId: purchasingItem.supplierId,
-              rawIngredientIds: [purchasingItem.id],
-            }}
-            onClose={() => setPurchasingItem(null)}
-            // A purchase moves stock, so the watchlist it was launched
-            // from has to be re-read — the item may no longer be on it.
-            onSaved={() => setReloadToken((n) => n + 1)}
-          />
-        )}
       </main>
     </>
   );

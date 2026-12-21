@@ -7,6 +7,7 @@ import {
   getCountSheet,
   StockChangedError,
 } from "../services/stockOpname";
+import { getCountWarnings } from "../services/stockOpnameWarnings";
 
 const ITEM_TYPES = Object.values(InventoryItemType) as string[];
 const MAX_NOTE_LENGTH = 500;
@@ -15,7 +16,8 @@ const PAGE_SIZE = 20;
 /** GET /api/stock-opnames/sheet — every item to count, with its stock. */
 export async function getSheet(_req: Request, res: Response) {
   try {
-    res.json({ items: await getCountSheet() });
+    const [items, warnings] = await Promise.all([getCountSheet(), getCountWarnings()]);
+    res.json({ items, warnings });
   } catch (error) {
     console.error("getSheet error:", error);
     res.status(500).json({ message: "Gagal memuat daftar barang." });

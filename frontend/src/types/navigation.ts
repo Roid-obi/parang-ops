@@ -24,8 +24,19 @@
  * plural, though the key is unchanged).
  *
  * "category-list" is Master Data's own two-tab page (Inventory
- * Categories / Product Categories — see pages/CategoryList.tsx). */
+ * Categories / Product Categories — see pages/CategoryList.tsx). *
+ * "belanja", "terima-barang", "kerja-repack", "kerja-prep" and
+ * "cek-harian" are the work portals, where purchases, repacks and preps
+ * are entered (see pages/portal). */
 export type DatabaseTab =
+  | "belanja"
+  | "terima-barang"
+  | "kerja-repack"
+  | "kerja-prep"
+  | "cek-harian"
+  | "kelola-pembelian"
+  | "kelola-prep"
+  | "kelola-repack"
   | "dashboard"
   | "owner-dashboard"
   | "sales-log"

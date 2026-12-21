@@ -1,4 +1,5 @@
 import prisma from "../prismaClient";
+import { stockTransaction } from "./stockLock";
 import { applyTransactionEffect, transactionIngredientRows } from "./transactionStock";
 import { buildOrderId, startOfToday } from "./orderId";
 import { PaymentMethod, TransactionSource } from "@prisma/client";
@@ -28,7 +29,7 @@ export async function createSaleTransactionFromPos(params: PosOrderParams) {
   });
   const orderId = buildOrderId(todaysCount + 1);
 
-  return prisma.$transaction(async (tx) => {
+  return stockTransaction(async (tx) => {
     const { stockLowFlag, totalCogs, breakdown } = await applyTransactionEffect(
       tx,
       params.menuId,

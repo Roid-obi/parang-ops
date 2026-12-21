@@ -22,9 +22,8 @@ async function handleResponse<T>(res: Response): Promise<T> {
 }
 
 /** Never cached: counts are compared against this stock. */
-export async function fetchCountSheet(): Promise<CountableItem[]> {
-  const res = await fetch(`${BASE_URL}/sheet`, { cache: "no-store" });
-  return (await handleResponse<{ items: CountableItem[] }>(res)).items;
+export async function fetchCountSheet(): Promise<{ items: CountableItem[]; warnings: string[] }> {
+  return handleResponse(await fetch(`${BASE_URL}/sheet`, { cache: "no-store" }));
 }
 
 export async function fetchStockOpnames(page: number): Promise<StockOpnameListResponse> {

@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { AccountRole, Prisma } from "@prisma/client";
+import { AccountRole, AccountTask, Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
 import {
   generateTemporaryPassword,
@@ -20,7 +20,8 @@ import { recordAuthEvent } from "./authController";
  */
 
 const ROLES: AccountRole[] = ["OWNER", "ADMIN", "OPS"];
-const ACCOUNT_LOG_FIELDS = ["username", "displayName", "role", "staffId", "isActive"] as const;
+const TASKS = Object.values(AccountTask);
+const ACCOUNT_LOG_FIELDS = ["username", "displayName", "role", "tasks", "staffId", "isActive"] as const;
 
 const accountInclude = {
   staff: { select: { id: true, nickname: true, fullName: true, position: true, photoUrl: true } },
@@ -42,6 +43,7 @@ function serializeAccount(account: AccountWithRelations) {
     username: account.username,
     displayName: account.displayName,
     role: account.role,
+    tasks: account.tasks,
     isActive: account.isActive,
     mustChangePassword: account.mustChangePassword,
     lockedUntil:
@@ -58,6 +60,16 @@ function serializeAccount(account: AccountWithRelations) {
 function parseRole(raw: unknown): AccountRole | null {
   return typeof raw === "string" && (ROLES as string[]).includes(raw) ? (raw as AccountRole) : null;
 }
+
+function parseTasks(raw: unknown): AccountTask[] {
+  return Array.isArray(raw) ? TASKS.filter((task) => raw.includes(task)) : [];
+}
+
+/** diffFields compares by value, so tasks are logged as one text. */
+const withTaskText = <T extends { tasks: AccountTask[] }>(account: T) => ({
+  ...account,
+  tasks: account.tasks.join(", "),
+});
 
 /** True when this change would leave the app with no active OWNER —
  * nobody could manage accounts anymore. */
@@ -125,6 +137,7 @@ export async function createAccount(req: Request, res: Response) {
         username,
         displayName,
         role,
+        tasks: parseTasks(req.body?.tasks),
         staffId,
         passwordHash: await hashPassword(temporaryPassword),
         mustChangePassword: true,
@@ -137,7 +150,7 @@ export async function createAccount(req: Request, res: Response) {
       entityId: account.id,
       entityName: account.username,
       action: "CREATE",
-      changes: diffFields({}, account, ACCOUNT_LOG_FIELDS),
+      changes: diffFields({}, withTaskText(account), ACCOUNT_LOG_FIELDS),
       actorName: req.actorName,
     }).catch((err) => console.error("createAccount activity log error:", err));
 
@@ -188,6 +201,8 @@ export async function updateAccount(req: Request, res: Response) {
       data.role = role;
     }
 
+    if (body.tasks !== undefined) data.tasks = parseTasks(body.tasks);
+
     let nextActive = existing.isActive;
     if (body.isActive !== undefined) {
       if (typeof body.isActive !== "boolean") return res.status(400).json({ message: "Status aktif tidak valid." });
@@ -231,7 +246,7 @@ export async function updateAccount(req: Request, res: Response) {
       entityId: id,
       entityName: updated.username,
       action: "UPDATE",
-      changes: diffFields(existing, updated, ACCOUNT_LOG_FIELDS),
+      changes: diffFields(withTaskText(existing), withTaskText(updated), ACCOUNT_LOG_FIELDS),
       actorName: req.actorName,
     }).catch((err) => console.error("updateAccount activity log error:", err));
 

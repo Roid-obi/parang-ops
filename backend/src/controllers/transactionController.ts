@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import prisma from "../prismaClient";
+import { stockTransaction } from "../utils/stockLock";
 import { applyTransactionEffect, transactionIngredientRows } from "../utils/transactionStock";
 import { buildOrderId, startOfToday } from "../utils/orderId";
 import { wasteReasonError } from "../utils/wasteReason";
@@ -154,12 +155,12 @@ export async function createTransaction(req: Request, res: Response) {
     const carriesRealPrice = category === "SALE" || category === "INTERNAL";
     const revenueAmount = carriesRealPrice ? Math.round(Number(price) || 0) : 0;
 
-    const todaysCount = await prisma.transaction.count({
-      where: { createdAt: { gte: startOfToday() } },
-    });
-    const orderId = buildOrderId(todaysCount + 1);
+    const transaction = await stockTransaction(async (tx) => {
+      const todaysCount = await tx.transaction.count({
+        where: { createdAt: { gte: startOfToday() } },
+      });
+      const orderId = buildOrderId(todaysCount + 1);
 
-    const transaction = await prisma.$transaction(async (tx) => {
       const { stockLowFlag, totalCogs, breakdown } = await applyTransactionEffect(
         tx,
         menuId,

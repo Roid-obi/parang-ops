@@ -6,9 +6,17 @@ interface ReceiptPhotoFieldProps {
   /** Image data URL, or "" when there is none. */
   value: string;
   onChange: (image: string) => void;
+  required?: boolean;
+  /** The photo already stored, which can be replaced but not removed. */
+  saved?: string;
 }
 
-export default function ReceiptPhotoField({ value, onChange }: ReceiptPhotoFieldProps) {
+export default function ReceiptPhotoField({
+  value,
+  onChange,
+  required = false,
+  saved = "",
+}: ReceiptPhotoFieldProps) {
   const [error, setError] = useState<string | null>(null);
 
   async function handleSelect(e: React.ChangeEvent<HTMLInputElement>) {
@@ -20,13 +28,20 @@ export default function ReceiptPhotoField({ value, onChange }: ReceiptPhotoField
       onChange(await shrinkImage(file));
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gambar tidak bisa dibaca.");
+      setError(err instanceof Error ? err.message : "Gambar tidak dapat dibaca.");
     }
   }
 
   return (
     <div>
-      <p className="mb-1.5 text-sm font-medium text-parang-text">Foto Nota (opsional)</p>
+      <p className="mb-1.5 text-sm font-medium text-parang-text">
+        Foto Nota{required ? <span className="text-status-low"> *</span> : saved ? "" : " (opsional)"}
+      </p>
+      {required && (
+        <p className="mb-1.5 text-sm text-parang-muted">
+          Jika tidak ada nota, tulis daftar barang dan harga di kertas, lalu foto.
+        </p>
+      )}
       {value && (
         <img
           src={value}
@@ -40,13 +55,13 @@ export default function ReceiptPhotoField({ value, onChange }: ReceiptPhotoField
           {value ? "Ganti foto" : "Tambah foto"}
           <input type="file" accept="image/*" onChange={handleSelect} className="sr-only" />
         </label>
-        {value && (
+        {value !== saved && (
           <button
             type="button"
-            onClick={() => onChange("")}
+            onClick={() => onChange(saved)}
             className="min-h-[48px] px-2 text-sm font-medium text-status-low hover:underline"
           >
-            Hapus foto
+            {saved ? "Batal ganti" : "Hapus foto"}
           </button>
         )}
       </div>

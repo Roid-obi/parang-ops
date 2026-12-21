@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { PackageCheck, PackageMinus } from "lucide-react";
+import { StockPosting, stockPostingNotice } from "../utils/stockPosting";
 
 interface StockPostingBannerProps {
   /** Rows with a quantity above 0 — the ones that can deduct stock. */
@@ -15,7 +16,7 @@ interface StockPostingBannerProps {
   /** Posts every pending row across ALL imports (the endpoint is
    * global, which is also how imports from before stock posting existed
    * get deducted). Resolves once the page has reloaded. */
-  onPostPending: () => Promise<{ posted: number }>;
+  onPostPending: () => Promise<StockPosting>;
 }
 
 /**
@@ -42,7 +43,7 @@ export default function StockPostingBanner({
     setBusy(true);
     setError(null);
     try {
-      await onPostPending();
+      setError(stockPostingNotice(await onPostPending()));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to deduct stock.");
     } finally {

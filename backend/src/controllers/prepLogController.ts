@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
+import { stockTransaction } from "../utils/stockLock";
 import { applyPrepLogInputEffect, applyPreparedIngredientYield } from "../utils/prepLogStock";
 import { derivePrepStockHealth } from "../utils/stockStatus";
 
@@ -389,7 +390,7 @@ export async function createPrepLog(req: Request, res: Response) {
 
     const preparedAtDate = preparedAt ? new Date(preparedAt) : new Date();
 
-    const log = await prisma.$transaction(async (tx) => {
+    const log = await stockTransaction(async (tx) => {
       const inputs = await resolveInputs(tx, prepItem.ingredients, quantity);
 
       const prepStock = await findOrCreatePrepStock(tx, prepItem, outputUnit);
@@ -481,7 +482,7 @@ export async function deletePrepLog(req: Request, res: Response) {
     });
     if (!existing) return res.status(404).json({ message: "Preparation log not found" });
 
-    await prisma.$transaction(async (tx) => {
+    await stockTransaction(async (tx) => {
       const oldInputs = existing.ingredients.map((li) => ({
         sourceType: li.sourceType,
         packedStockId: li.packedStockId ?? undefined,

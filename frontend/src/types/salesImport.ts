@@ -56,6 +56,8 @@ export interface SalesImportSummary {
 
 export interface SalesImportDetail extends SalesImportSummary {
   rows: SalesImportRow[];
+  /** Ingredient cost of the options in a Runchise import; not in any row. */
+  optionsHpp: number;
 }
 
 /** What the client-side .xlsx parser produces — sent as the POST

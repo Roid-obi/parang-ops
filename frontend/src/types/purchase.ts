@@ -60,7 +60,7 @@ export interface PurchaseDetailsPatch {
   paymentMethod?: PurchasePaymentMethod;
   isPaid?: boolean;
   /** Null removes the photo. */
-  receiptPhoto?: string | null;
+  receiptPhoto?: string;
 }
 
 /** One row in the "New Purchase" modal — references an existing

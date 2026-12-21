@@ -56,6 +56,9 @@ export async function deleteAdjustment(req: Request, res: Response) {
     await adjustmentService.deleteAdjustment(id, req.actorName);
     res.json({ success: true });
   } catch (err) {
+    if (err instanceof adjustmentService.PortalWasteError) {
+      return res.status(409).json({ error: err.message });
+    }
     console.error("Error deleting inventory adjustment:", err);
     res.status(500).json({ 
       error: "Failed to delete inventory adjustment",

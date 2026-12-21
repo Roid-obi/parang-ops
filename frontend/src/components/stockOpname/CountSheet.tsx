@@ -13,6 +13,7 @@ interface CountSheetProps {
 
 export default function CountSheet({ onSaved }: CountSheetProps) {
   const [items, setItems] = useState<CountableItem[] | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [draft, setDraft] = useState<CountDraft>(readDraft);
   const [search, setSearch] = useState("");
   const [onlyUncounted, setOnlyUncounted] = useState(false);
@@ -22,7 +23,9 @@ export default function CountSheet({ onSaved }: CountSheetProps) {
 
   const load = useCallback(async () => {
     try {
-      setItems(await fetchCountSheet());
+      const sheet = await fetchCountSheet();
+      setItems(sheet.items);
+      setWarnings(sheet.warnings);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memuat daftar barang.");
@@ -118,6 +121,16 @@ export default function CountSheet({ onSaved }: CountSheetProps) {
 
   return (
     <div className="space-y-4">
+      {warnings.length > 0 && (
+        <div className="rounded-md bg-accent-warningBg px-4 py-3 text-sm text-amber-900">
+          <p className="font-semibold">Bereskan dulu sebelum menghitung</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            {warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="text-sm text-parang-subtle">
         Isi jumlah yang benar-benar ada. Barang yang habis diisi 0. Hitungan tersimpan di perangkat
         ini sampai kamu menyimpannya.

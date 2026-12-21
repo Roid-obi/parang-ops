@@ -692,6 +692,11 @@ model TransactionIngredient {
   quantity             Float                  @default(0) // amount consumed (MenuIngredient.quantity × Transaction.quantity), for usage-history traceability
   costGroup            RawIngredientCostGroup @map("cost_group")
   costAtUse            Int                    @map("cost_at_use") // this ingredient's share of the transaction's cogsAmount
+  // What really left the stock record, same unit as `quantity`: less when
+  // stock ran out, 0 when a later stock count already covers the sale. NULL
+  // on rows from before these columns existed.
+  stockTaken           Float?                 @map("stock_taken")
+  costTaken            Int?                   @map("cost_taken")
 
   @@map("transaction_ingredients")
 }
@@ -757,6 +762,17 @@ enum AccountRole {
 /// A username + password login. Created only by an OWNER (Pengguna
 /// page) or by the developer CLI (src/scripts/accountCli.ts) — there is
 /// no self-registration.
+/// What a person does in the work portals. An OPS account with at least
+/// one task sees only the portals for those tasks; OWNER and ADMIN may
+/// open every portal.
+enum AccountTask {
+  PURCHASING
+  RECEIVING
+  REPACK
+  PREP
+  SUPERVISOR
+}
+
 model Account {
   id                 String      @id @default(uuid())
   /// Always stored lowercase, so login is case-insensitive.
@@ -765,6 +781,7 @@ model Account {
   /// scrypt hash — see utils/password.ts. Never returned by the API.
   passwordHash       String      @map("password_hash")
   role               AccountRole
+  tasks              AccountTask[] @default([])
   staff              Staff?      @relation(fields: [staffId], references: [id], onDelete: Cascade)
   staffId            String?     @unique @map("staff_id")
   /// false = access revoked; every request with an old session is refused.
@@ -1106,6 +1123,9 @@ model RepackedItem {
   /// What one pack is made of — one line for a plain repack, several
   /// for a blend (Arabica 100 g + Indonesia 100 g = Mix Bean 200 g).
   ingredients            RepackedItemIngredient[]
+  /// Plastic, labels and the like used per pack. Kept apart from
+  /// `ingredients` so pack size and pack cost stay what they were; the
+  /// portal books them as usage of the repack job.
   packedStocks           PackedStock[]
   prepItemUses           PrepItemIngredient[]
   menuIngredients        MenuIngredient[]
@@ -1598,6 +1618,9 @@ model InventoryAdjustment {
   cost        Int
   /// Required for new WASTE rows; null on older ones and on USAGE.
   wasteReason WasteReason? @map("waste_reason")
+  /// Set when the loss happened inside a portal job. The material had
+  /// already left stock when the job started.
+  workJobId   String?      @map("work_job_id")
   /// Free-text note.
   reason      String?
   recordedBy  String       @map("recorded_by")
@@ -1692,4 +1715,149 @@ model ActivityLog {
   @@index([entityType, entityId])
   @@index([createdAt])
   @@map("activity_logs")
+}
+
+// ------------------------------------------------------------------
+// Work portals
+// ------------------------------------------------------------------
+
+enum PurchaseIntakeStatus {
+  WAITING
+  RECEIVED
+  CANCELLED
+}
+
+/// Goods bought but not yet counted in. Stock does not move until someone
+/// else receives them; receiving creates the Purchase that reports read.
+model PurchaseIntake {
+  id            String                @id @default(uuid())
+  clientKey     String                @unique @map("client_key")
+  status        PurchaseIntakeStatus  @default(WAITING)
+  supplierId    String                @map("supplier_id")
+  supplier      String
+  paymentMethod PurchasePaymentMethod @map("payment_method")
+  invoiceNo     String?               @map("invoice_no")
+  receiptPhoto  String?               @map("receipt_photo")
+  purchasedAt   DateTime              @map("purchased_at")
+  purchasedById String                @map("purchased_by_id")
+  purchasedBy   String                @map("purchased_by")
+  createdAt     DateTime              @default(now()) @map("created_at")
+  receivedById  String?               @map("received_by_id")
+  receivedBy    String?               @map("received_by")
+  receivedAt    DateTime?             @map("received_at")
+  purchaseId    String?               @map("purchase_id")
+  checkedBy     String?               @map("checked_by")
+  checkedAt     DateTime?             @map("checked_at")
+  cancelledBy   String?               @map("cancelled_by")
+  cancelledAt   DateTime?             @map("cancelled_at")
+  cancelReason  String?               @map("cancel_reason")
+
+  items PurchaseIntakeItem[]
+
+  @@index([status, createdAt])
+  @@map("purchase_intakes")
+}
+
+model PurchaseIntakeItem {
+  id              String         @id @default(uuid())
+  intake          PurchaseIntake @relation(fields: [intakeId], references: [id], onDelete: Cascade)
+  intakeId        String         @map("intake_id")
+  rawIngredientId String         @map("raw_ingredient_id")
+  name            String
+  unit            String
+  buyUnit         String         @map("buy_unit") // what the shopper counted, e.g. "karton"
+  buyUnitSize     Float          @map("buy_unit_size") // base units in one buyUnit
+  quantity        Float // in buyUnit
+  lineTotal       Int            @map("line_total") // Rp on the receipt
+  receivedQty     Float?         @map("received_qty") // in buyUnit
+  note            String?
+  position        Int            @default(0)
+
+  @@index([intakeId])
+  @@map("purchase_intake_items")
+}
+
+enum WorkJobType {
+  PREP
+  REPACK
+}
+
+enum WorkJobStatus {
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+
+/// One prep or repack job. Materials leave stock at the start; the result,
+/// leftovers and losses are settled when it finishes.
+model WorkJob {
+  id               String        @id @default(uuid())
+  clientKey        String        @unique @map("client_key")
+  type             WorkJobType
+  status           WorkJobStatus @default(IN_PROGRESS)
+  prepItemId       String?       @map("prep_item_id")
+  repackedItemId   String?       @map("repacked_item_id")
+  name             String
+  outputUnit       String        @map("output_unit")
+  plannedQty       Float         @map("planned_qty") // recipes (prep) or packs (repack)
+  standardOutput   Float         @map("standard_output")
+  actualOutput     Float?        @map("actual_output")
+  reason           String?
+  flags            String[]      @default([])
+  operatorId       String        @map("operator_id")
+  operatorName     String        @map("operator_name")
+  startedAt        DateTime      @default(now()) @map("started_at")
+  finishedById     String?       @map("finished_by_id")
+  finishedBy       String?       @map("finished_by")
+  finishedAt       DateTime?     @map("finished_at")
+  preparationLogId String?       @map("preparation_log_id")
+  packedStockId    String?       @map("packed_stock_id")
+  checkedBy        String?       @map("checked_by")
+  checkedAt        DateTime?     @map("checked_at")
+  cancelledBy      String?       @map("cancelled_by")
+  cancelledAt      DateTime?     @map("cancelled_at")
+  cancelReason     String?       @map("cancel_reason")
+
+  inputs WorkJobInput[]
+  issues WorkJobIssue[]
+
+  @@index([status, type])
+  @@index([startedAt])
+  @@map("work_jobs")
+}
+
+model WorkJobInput {
+  id          String                   @id @default(uuid())
+  job         WorkJob                  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId       String                   @map("job_id")
+  sourceType  PrepIngredientSourceType @map("source_type")
+  name        String
+  unit        String
+  unitHint    String?                  @map("unit_hint") // "15 gram per bungkus"
+  standardQty Float                    @map("standard_qty")
+  takenQty    Float                    @map("taken_qty")
+  returnedQty Float                    @default(0) @map("returned_qty")
+  /// Which stock rows this came from: [{ itemId, quantity, cost }]. After
+  /// finishing it holds only what ended up in the product.
+  allocations Json
+  position    Int                      @default(0)
+
+  @@index([jobId])
+  @@map("work_job_inputs")
+}
+
+model WorkJobIssue {
+  id          String      @id @default(uuid())
+  clientKey   String      @unique @map("client_key")
+  job         WorkJob     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId       String      @map("job_id")
+  inputId     String?     @map("input_id")
+  quantity    Float       @default(0)
+  wasteReason WasteReason @map("waste_reason")
+  note        String?
+  recordedBy  String      @map("recorded_by")
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  @@index([jobId])
+  @@map("work_job_issues")
 }

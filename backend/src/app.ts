@@ -26,9 +26,12 @@ import ingredientMovementRoutes from "./routes/ingredientMovementRoutes";
 import activityLogRoutes from "./routes/activityLogRoutes";
 import accountRoutes from "./routes/accountRoutes";
 import stockOpnameRoutes from "./routes/stockOpnameRoutes";
+import portalRoutes from "./routes/portalRoutes";
 import { getOwnerDashboard } from "./controllers/ownerDashboardController";
 import { snapshotBeforeChanges } from "./middleware/dailySnapshot";
-import { requireAuth, requirePasswordChanged, requireRole } from "./middleware/auth";
+import { requireAuth, requirePasswordChanged, requireRole, restrictWrites } from "./middleware/auth";
+import { closedStockInput } from "./middleware/closedStockInput";
+import { limitTaskAccounts } from "./middleware/tasks";
 import { requireIntegrationKey } from "./middleware/integrationKey";
 import { getMonthlySummaryForKeuangan } from "./controllers/integrationController";
 
@@ -84,7 +87,9 @@ app.get("/api/integration/monthly-summary", requireIntegrationKey, getMonthlySum
 // temporary password still has to be changed.
 app.use("/api/auth", authRoutes);
 app.use("/api", requireAuth, requirePasswordChanged);
+app.use("/api", limitTaskAccounts);
 app.use("/api", snapshotBeforeChanges);
+app.use("/api/portal", portalRoutes);
 
 // Money figures and account management are role-restricted (403 otherwise).
 const ownerOrAdmin = requireRole("OWNER", "ADMIN");
@@ -94,27 +99,29 @@ app.get("/api/owner-dashboard", requireRole("OWNER"), getOwnerDashboard);
 app.use("/api/analytics", ownerOrAdmin, analyticsRoutes);
 app.use("/api/reports/ingredient-movement", ownerOrAdmin, ingredientMovementRoutes);
 
-app.use("/api/ingredients", ingredientRoutes);
-app.use("/api/prepared-ingredients", preparedIngredientRoutes);
-app.use("/api/menus", menuRoutes);
-app.use("/api/prep-logs", prepLogRoutes);
+// Master data, prices, recipes and sales imports: OPS may look, not change.
+const managed = restrictWrites("OWNER", "ADMIN");
+app.use("/api/ingredients", managed, ingredientRoutes);
+app.use("/api/prepared-ingredients", managed, preparedIngredientRoutes);
+app.use("/api/menus", managed, menuRoutes);
+app.use("/api/prep-logs", closedStockInput, prepLogRoutes);
 app.use("/api/prep-batches", prepBatchRoutes);
 app.use("/api/transactions", transactionRoutes);
 app.use("/api/staff", staffRoutes);
 app.use("/api/attendance", attendanceRoutes);
-app.use("/api/purchases", purchaseRoutes);
-app.use("/api/packed-stocks", packedStockRoutes);
+app.use("/api/purchases", closedStockInput, purchaseRoutes);
+app.use("/api/packed-stocks", closedStockInput, packedStockRoutes);
 app.use("/api/cleanup-tasks", cleanUpLogRoutes);
-app.use("/api/sales-imports", salesImportRoutes);
-app.use("/api/extra-sales", extraSalesRoutes);
-app.use("/api/inventory-categories", inventoryCategoryRoutes);
-app.use("/api/product-categories", productCategoryRoutes);
+app.use("/api/sales-imports", managed, salesImportRoutes);
+app.use("/api/extra-sales", managed, extraSalesRoutes);
+app.use("/api/inventory-categories", managed, inventoryCategoryRoutes);
+app.use("/api/product-categories", managed, productCategoryRoutes);
 app.use("/api/inventory-adjustments", inventoryAdjustmentsRoutes);
 app.use("/api/stock-opnames", stockOpnameRoutes);
-app.use("/api/suppliers", supplierRoutes);
-app.use("/api/repacked-items", repackedItemRoutes);
-app.use("/api/prep-categories", prepCategoryRoutes);
-app.use("/api/prep-items", prepItemRoutes);
+app.use("/api/suppliers", managed, supplierRoutes);
+app.use("/api/repacked-items", managed, repackedItemRoutes);
+app.use("/api/prep-categories", managed, prepCategoryRoutes);
+app.use("/api/prep-items", managed, prepItemRoutes);
 app.use("/api/activity-log", activityLogRoutes);
 
 // Fallback 404

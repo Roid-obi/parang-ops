@@ -1,5 +1,12 @@
 import { Request, Response } from "express";
 import prisma from "../prismaClient";
+import { stockTransaction } from "../utils/stockLock";
+import {
+  countInsidePeriodMessage,
+  findCountInsidePeriod,
+  lastSalesDay,
+} from "../utils/countedStock";
+import type { StockShortage } from "../utils/transactionStock";
 import {
   attachMenuPrepCosts,
   findProductNameClash,
@@ -12,10 +19,13 @@ import {
   deleteImportWithReversal,
   importPeriodNote,
   postImportSales,
+  sumShortages,
+  ImportConflictError,
   ImportSaleToPost,
 } from "../utils/importStockPosting";
+import { deleteRunchiseImport, isRunchiseImport, runchiseOptionCosts } from "../utils/runchiseImport";
 
-interface ImportRowInput {
+export interface ImportRowInput {
   productName: string;
   sku: string;
   outlet?: string;
@@ -31,6 +41,27 @@ interface ImportRowInput {
   refundRp: number;
   hppRefund: number;
   grossProfitRp: number;
+}
+
+/** The stored columns of one imported row, rounded to whole numbers. */
+export function salesRowData(r: ImportRowInput) {
+  return {
+    productName: r.productName,
+    sku: r.sku,
+    outlet: r.outlet || null,
+    department: r.department || null,
+    category: r.category || null,
+    productType: r.productType || null,
+    quantitySold: Math.round(r.quantitySold) || 0,
+    quantitySoldPercent: r.quantitySoldPercent || 0,
+    salesRp: Math.round(r.salesRp) || 0,
+    salesPercent: r.salesPercent || 0,
+    hpp: Math.round(r.hpp) || 0,
+    refundQty: Math.round(r.refundQty) || 0,
+    refundRp: Math.round(r.refundRp) || 0,
+    hppRefund: Math.round(r.hppRefund) || 0,
+    grossProfitRp: Math.round(r.grossProfitRp) || 0,
+  };
 }
 
 function serializeImport(imp: any) {
@@ -62,9 +93,9 @@ function serializeImport(imp: any) {
 export async function postPendingSalesRows(importId?: string) {
   const rows = await prisma.salesImportRow.findMany({
     where: { transaction: null, quantitySold: { gt: 0 }, ...(importId ? { importId } : {}) },
-    include: { import: { select: { periodStart: true, periodEnd: true } } },
+    include: { import: { select: { periodStart: true, periodEnd: true, createdAt: true } } },
   });
-  if (rows.length === 0) return { posted: 0, unmatched: 0 };
+  if (rows.length === 0) return { posted: 0, unmatched: 0, shortages: [] };
 
   const resolved = await resolveProductsForRows(rows);
   const byImport = new Map<string, ImportSaleToPost[]>();
@@ -83,14 +114,24 @@ export async function postPendingSalesRows(importId?: string) {
       quantity: row.quantitySold,
       revenueAmount: row.salesRp - row.refundRp,
       date: row.import.periodEnd,
-      note: importPeriodNote("Import Majoo", row.import.periodStart, row.import.periodEnd),
+      salesDay: lastSalesDay(row.import),
+      note: importPeriodNote(
+        isRunchiseImport(row.importId) ? "Import Runchise" : "Import Majoo",
+        row.import.periodStart,
+        row.import.periodEnd
+      ),
     });
     byImport.set(row.importId, list);
   }
 
   let posted = 0;
-  for (const items of byImport.values()) posted += await postImportSales(items);
-  return { posted, unmatched };
+  const shortages: StockShortage[] = [];
+  for (const items of byImport.values()) {
+    const result = await postImportSales(items);
+    posted += result.posted;
+    shortages.push(...result.shortages);
+  }
+  return { posted, unmatched, shortages: sumShortages(shortages) };
 }
 
 /**
@@ -143,7 +184,12 @@ export async function buildProductIndex(): Promise<ProductIndex> {
 }
 
 export async function resolveProductsForRows<
-  T extends { sku: string; productName: string; quantitySold: number }
+  T extends {
+    sku: string;
+    productName: string;
+    quantitySold: number;
+    transaction?: { cogsAmount: number } | null;
+  }
 >(rows: T[], index?: ProductIndex) {
   const byName = index ?? (await buildProductIndex());
 
@@ -165,7 +211,11 @@ export async function resolveProductsForRows<
       productMatched: Boolean(match),
       /** The name exactly as Majoo sent it. */
       importedProductName: row.productName,
-      hpp: match ? Math.round(match.totalCogs * row.quantitySold) : 0,
+      // Once posted, HPP is what the sale cost THEN. Recosting it would
+      // change closed months every time a purchase price moves.
+      hpp:
+        row.transaction?.cogsAmount ??
+        (match ? Math.round(match.totalCogs * row.quantitySold) : 0),
       hppMatched: Boolean(match),
     };
   });
@@ -194,8 +244,9 @@ export async function getSalesImports(req: Request, res: Response) {
  * GET /api/sales-imports/:id
  * Full detail for one imported period, including every product row —
  * what the Sales Log page actually renders once a period is selected.
- * HPP on every row is resolved live from Product data (see
- * resolveProductsForRows) rather than the file's own HPP column — this
+ * HPP on every row is what the sale cost when it was posted, or the
+ * product's current cost while it is still pending (see
+ * resolveProductsForRows), rather than the file's own HPP column — this
  * also means grossProfitRp is recomputed to match, so it isn't
  * quietly inconsistent with an HPP figure that's no longer being
  * shown.
@@ -204,7 +255,7 @@ export async function getSalesImportById(req: Request, res: Response) {
   try {
     const imp = await prisma.salesImport.findUnique({
       where: { id: req.params.id },
-      include: { rows: { include: { transaction: { select: { id: true } } } } },
+      include: { rows: { include: { transaction: { select: { cogsAmount: true } } } } },
     });
     if (!imp) return res.status(404).json({ message: "Sales import not found" });
 
@@ -215,7 +266,8 @@ export async function getSalesImportById(req: Request, res: Response) {
       stockPosted: Boolean(transaction),
     }));
 
-    res.json({ ...serializeImport(imp), rows: resolvedRows });
+    const optionsHpp = (await runchiseOptionCosts([imp.id])).get(imp.id) ?? 0;
+    res.json({ ...serializeImport(imp), rows: resolvedRows, optionsHpp });
   } catch (error) {
     console.error("getSalesImportById error:", error);
     res.status(500).json({ message: "Failed to fetch sales import" });
@@ -270,55 +322,51 @@ export async function createSalesImport(req: Request, res: Response) {
       return res.status(400).json({ message: "The period's end date is before its start date" });
     }
 
-    const existingImports = await prisma.salesImport.findMany({
-      select: { id: true, periodStart: true, periodEnd: true, fileName: true },
-    });
-    const overlapping = existingImports.find(
-      (existing) => newStart <= existing.periodEnd && newEnd >= existing.periodStart
-    );
-    if (overlapping) {
-      const fmt = (d: Date) => d.toISOString().slice(0, 10);
-      return res.status(409).json({
-        message: `This period (${fmt(newStart)} – ${fmt(newEnd)}) overlaps an already-imported period (${fmt(overlapping.periodStart)} – ${fmt(overlapping.periodEnd)}${overlapping.fileName ? `, from "${overlapping.fileName}"` : ""}). Delete that import first if you need to re-import it.`,
+    // Checked and saved under the stock lock, so sending the same file
+    // twice at once can't import it twice.
+    const created = await stockTransaction(async (tx) => {
+      const existingImports = await tx.salesImport.findMany({
+        select: { id: true, periodStart: true, periodEnd: true, fileName: true },
       });
-    }
+      const overlapping = existingImports.find(
+        (existing) => newStart <= existing.periodEnd && newEnd >= existing.periodStart
+      );
+      if (overlapping) {
+        const fmt = (d: Date) => d.toISOString().slice(0, 10);
+        throw new ImportConflictError(
+          `This period (${fmt(newStart)} – ${fmt(newEnd)}) overlaps an already-imported period (${fmt(overlapping.periodStart)} – ${fmt(overlapping.periodEnd)}${overlapping.fileName ? `, from "${overlapping.fileName}"` : ""}). Delete that import first if you need to re-import it.`
+        );
+      }
 
-    const created = await prisma.salesImport.create({
-      data: {
-        periodStart: newStart,
-        periodEnd: newEnd,
-        totalPenjualan: Math.round(totalPenjualan) || 0,
-        totalLabaKotor: Math.round(totalLabaKotor) || 0,
-        totalProdukTerjual: Math.round(totalProdukTerjual) || 0,
-        fileName: fileName || null,
-        importedBy: importedBy || null,
-        rows: {
-          create: rows.map((r) => ({
-            productName: r.productName,
-            sku: r.sku,
-            outlet: r.outlet || null,
-            department: r.department || null,
-            category: r.category || null,
-            productType: r.productType || null,
-            quantitySold: Math.round(r.quantitySold) || 0,
-            quantitySoldPercent: r.quantitySoldPercent || 0,
-            salesRp: Math.round(r.salesRp) || 0,
-            salesPercent: r.salesPercent || 0,
-            hpp: Math.round(r.hpp) || 0,
-            refundQty: Math.round(r.refundQty) || 0,
-            refundRp: Math.round(r.refundRp) || 0,
-            hppRefund: Math.round(r.hppRefund) || 0,
-            grossProfitRp: Math.round(r.grossProfitRp) || 0,
-          })),
+      const countDay = await findCountInsidePeriod(tx, newStart, newEnd);
+      if (countDay) throw new ImportConflictError(countInsidePeriodMessage(countDay));
+
+      return tx.salesImport.create({
+        data: {
+          periodStart: newStart,
+          periodEnd: newEnd,
+          totalPenjualan: Math.round(totalPenjualan) || 0,
+          totalLabaKotor: Math.round(totalLabaKotor) || 0,
+          totalProdukTerjual: Math.round(totalProdukTerjual) || 0,
+          fileName: fileName || null,
+          importedBy: importedBy || null,
+          rows: {
+            create: rows.map(salesRowData),
+          },
         },
-      },
-      include: { rows: true },
+        include: { rows: true },
+      });
     });
 
     // The import itself is saved either way; deducting stock is a second
     // step so a posting problem can be retried (POST /post-pending)
     // instead of losing the import.
-    let stockPosting: { posted: number; unmatched: number; error?: string };
+    let stockPosting: {
+      posted: number;
+      unmatched: number;
+      shortages: StockShortage[];
+      error?: string;
+    };
     try {
       stockPosting = await postPendingSalesRows(created.id);
     } catch (postError) {
@@ -326,12 +374,16 @@ export async function createSalesImport(req: Request, res: Response) {
       stockPosting = {
         posted: 0,
         unmatched: 0,
+        shortages: [],
         error: postError instanceof Error ? postError.message : "Stock deduction failed",
       };
     }
 
     res.status(201).json({ ...serializeImport(created), rows: created.rows, stockPosting });
   } catch (error) {
+    if (error instanceof ImportConflictError) {
+      return res.status(409).json({ message: error.message });
+    }
     console.error("createSalesImport error:", error);
     res.status(500).json({
       message: error instanceof Error ? error.message : "Failed to import sales data",
@@ -348,6 +400,10 @@ export async function createSalesImport(req: Request, res: Response) {
 export async function deleteSalesImport(req: Request, res: Response) {
   try {
     const id = req.params.id;
+    if (isRunchiseImport(id)) {
+      await deleteRunchiseImport(id);
+      return res.status(204).send();
+    }
     await deleteImportWithReversal({ salesImportRow: { importId: id } }, (tx) =>
       tx.salesImport.delete({ where: { id } })
     );

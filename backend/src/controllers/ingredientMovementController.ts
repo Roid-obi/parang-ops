@@ -94,11 +94,55 @@ async function loadOutflowBreakdown(start: Date, end: Date) {
   return { breakdown, total };
 }
 
+const MANUAL_EVENT_SELECT = {
+  rawIngredientId: true,
+  quantityDelta: true,
+  costDelta: true,
+  createdAt: true,
+} as const;
+
+/** Waste and internal usage of a raw item are saved twice: as an
+ * InventoryAdjustment and as an ADJUSTMENT stock event. The report already
+ * lists the first, so the twin event would count the same goods again.
+ * Nothing links the two, but they are written together, moments apart. */
+async function withoutLoggedUsage<
+  T extends { rawIngredientId: string; quantityDelta: number; costDelta: number; createdAt: Date },
+>(events: T[]): Promise<T[]> {
+  const taken = events.filter((e) => e.quantityDelta < 0);
+  if (taken.length === 0) return events;
+  const WINDOW_MS = 5000;
+  const times = taken.map((e) => e.createdAt.getTime());
+  const logged = await prisma.inventoryAdjustment.findMany({
+    where: {
+      itemType: "RAW",
+      createdAt: {
+        gte: new Date(times.reduce((a, b) => Math.min(a, b)) - WINDOW_MS),
+        lte: new Date(times.reduce((a, b) => Math.max(a, b)) + WINDOW_MS),
+      },
+    },
+    select: { rawIngredientId: true, quantity: true, cost: true, createdAt: true },
+  });
+  const twins = new Set<T>();
+  for (const adj of logged) {
+    const twin = taken.find(
+      (e) =>
+        !twins.has(e) &&
+        e.rawIngredientId === adj.rawIngredientId &&
+        e.quantityDelta === -adj.quantity &&
+        // -0 and 0 are the same amount.
+        e.costDelta + adj.cost === 0 &&
+        Math.abs(e.createdAt.getTime() - adj.createdAt.getTime()) <= WINDOW_MS
+    );
+    if (twin) twins.add(twin);
+  }
+  return events.filter((e) => !twins.has(e));
+}
+
 async function loadStockAdjustmentTotal(start: Date, end: Date) {
   const rows = await prisma.rawIngredientStockEvent.findMany({
     where: { type: "ADJUSTMENT", createdAt: { gte: start, lte: end } },
-    select: { costDelta: true },
-  });
+    select: MANUAL_EVENT_SELECT,
+  }).then(withoutLoggedUsage);
   let up = 0;
   let down = 0;
   for (const row of rows) {
@@ -250,7 +294,7 @@ async function loadStockAdjustmentRows(start: Date, end: Date): Promise<LedgerRo
     where: { type: "ADJUSTMENT", createdAt: { gte: start, lte: end } },
     include: { rawIngredient: true },
     orderBy: { createdAt: "desc" },
-  });
+  }).then(withoutLoggedUsage);
   return rows.map((ev) => ({
     id: ev.id,
     date: ev.createdAt.toISOString(),

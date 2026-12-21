@@ -59,6 +59,7 @@ export async function loadMe(accountId: string) {
     username: account.username,
     displayName: account.displayName,
     role: account.role,
+    tasks: account.tasks,
     mustChangePassword: account.mustChangePassword,
     staff: account.staff,
     session: { idleMinutes: SESSION_IDLE_MS / 60000, maxHours: SESSION_MAX_MS / 3600000 },

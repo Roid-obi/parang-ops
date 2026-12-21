@@ -2,6 +2,8 @@ import { Prisma, RawIngredient, RawIngredientCostGroup, IngredientSourceType } f
 import { comparableLowStockThreshold, derivePrepStockHealth, deriveStockStatus } from "./stockStatus";
 import { unitCostOf, preparedUnitCostOf } from "./recipeCost";
 import { packedStockCosts, repackComposition } from "./costing";
+import { baseUnitsPerPurchaseUnit } from "./purchaseUnit";
+import type { IsCounted } from "./countedStock";
 
 type TxClient = Prisma.TransactionClient;
 
@@ -45,6 +47,8 @@ export function transactionIngredientRows(breakdown: IngredientCostBreakdownRow[
     costGroup: row.costGroup,
     quantity: row.quantity,
     costAtUse: row.costAtUse,
+    stockTaken: row.stockTaken,
+    costTaken: row.costTaken,
   }));
 }
 
@@ -55,8 +59,22 @@ export interface IngredientCostBreakdownRow {
   repackedItemId?: string | null;
   rawIngredientId?: string | null;
   costGroup: RawIngredientCostGroup;
+  /** What the recipe asked for. */
   quantity: number;
+  /** Cost of the whole `quantity`, also when stock fell short. */
   costAtUse: number;
+  /** What really left the stock record, in the same unit as `quantity`:
+   * less when stock ran out, 0 when a later count already covers it. A
+   * reversal gives back exactly this. */
+  stockTaken: number;
+  costTaken: number;
+}
+
+/** Sold according to the recipe, but not on record as stock. */
+export interface StockShortage {
+  name: string;
+  unit: string;
+  missing: number;
 }
 
 export interface TransactionEffectResult {
@@ -71,6 +89,48 @@ export interface TransactionEffectResult {
    * rows so the COGS Ratio breakdown can be computed later without
    * re-deriving from the menu (which may have changed since). */
   breakdown: IngredientCostBreakdownRow[];
+  shortages: StockShortage[];
+}
+
+/** Below this, a difference is float noise rather than goods. */
+const STOCK_TOLERANCE = 1e-6;
+
+function takeFrom(stock: number, wanted: number, counted: boolean) {
+  const taken = counted ? 0 : Math.min(Math.max(0, stock), wanted);
+  const missing = counted ? 0 : wanted - taken;
+  return { taken, missing: missing > STOCK_TOLERANCE ? missing : 0 };
+}
+
+const PACK_FOR_SALE = {
+  sourceIngredient: true,
+  ingredients: { include: { rawIngredient: true } },
+} satisfies Prisma.PackedStockInclude;
+type PackForSale = Prisma.PackedStockGetPayload<{ include: typeof PACK_FOR_SALE }>;
+
+/** What the latest batch cost per unit, for prep stock that ran out. */
+async function lastPrepUnitCost(tx: TxClient, preparedIngredientId: string): Promise<number> {
+  const log = await tx.preparationLog.findFirst({
+    where: { preparedIngredientId, totalOutputQuantity: { gt: 0 } },
+    orderBy: { createdAt: "desc" },
+    select: { totalOutputQuantity: true, ingredients: { select: { costAtUse: true } } },
+  });
+  if (!log) return 0;
+  return log.ingredients.reduce((sum, i) => sum + i.costAtUse, 0) / log.totalOutputQuantity;
+}
+
+/** Rp per base unit. An item that ran out has no cost basis left, so the
+ * last purchase price stands in (then the planned price): goods that were
+ * sold never cost Rp 0. */
+async function rawUnitCost(tx: TxClient, raw: RawIngredient): Promise<number> {
+  const current = unitCostOf(raw);
+  if (current > 0) return current;
+  const last = await tx.purchaseItem.findFirst({
+    where: { rawIngredientId: raw.id, quantity: { gt: 0 } },
+    orderBy: [{ purchase: { purchasedAt: "desc" } }, { purchase: { createdAt: "desc" } }],
+    select: { quantity: true, lineTotal: true },
+  });
+  if (last && last.lineTotal > 0) return last.lineTotal / last.quantity;
+  return (raw.pricePerUnit ?? 0) / baseUnitsPerPurchaseUnit(raw);
 }
 
 /**
@@ -84,8 +144,10 @@ export interface TransactionEffectResult {
  *    (packedStockCosts — a blend weighs each source by its share) —
  *    a repack doesn't re-price anything, so this is the same cost a
  *    Menu ingredient row shows in the modal's live preview.
- *  - REPACKED: the quantity is in packs; every source in the Repacked
- *    Item's composition is drawn down by its own share of those packs.
+ *  - REPACKED: the quantity is in packs, drawn from that item's runs
+ *    oldest first. Repacking already took the raw ingredients, so a sale
+ *    must not take them again. Only packs that were never recorded (none
+ *    left on hand) fall back to the raw sources.
  *  - PREPARED: unchanged — decrements the PreparedIngredient's own
  *    stock and weighted-average cost basis.
  * This is what makes "a sale reaches through a packed or prepared
@@ -95,139 +157,179 @@ export interface TransactionEffectResult {
  * consumes ingredients the same way; only the revenue side differs,
  * which the caller handles.
  *
- * Since transactions are never edited or deleted (see the Transaction
- * model's comment), this only needs to apply in the forward
- * direction — there's no reverse-on-delete case to handle here.
+ * Stock never goes below 0. What was missing is returned in `shortages`,
+ * and each row keeps what was really taken, so a reversal can't create
+ * stock. `isCounted` marks items whose stock was counted after these
+ * sales: they get a cost, but no movement.
+ *
+ * Call it inside a stockTransaction.
  */
 export async function applyTransactionEffect(
   tx: TxClient,
   menuId: string,
-  transactionQuantity: number
+  transactionQuantity: number,
+  isCounted: IsCounted = () => false
 ): Promise<TransactionEffectResult> {
+  const breakdown: IngredientCostBreakdownRow[] = [];
+  const shortages: StockShortage[] = [];
+  let anyLow = false;
+
   const menu = await tx.menu.findUnique({
     where: { id: menuId },
     include: { ingredients: true },
   });
-  if (!menu) {
-    return { stockLowFlag: false, totalCogs: 0, breakdown: [] };
-  }
+  if (!menu) return { stockLowFlag: false, totalCogs: 0, breakdown, shortages };
 
-  let anyLow = false;
-  let totalCogs = 0;
-  const breakdown: IngredientCostBreakdownRow[] = [];
+  const consumeRaw = async (rawIngredientId: string, quantity: number, counted: boolean) => {
+    const raw = await tx.rawIngredient.findUnique({ where: { id: rawIngredientId } });
+    if (!raw) return;
+    const unitCost = await rawUnitCost(tx, raw);
+    const { taken, missing } = takeFrom(raw.stok, quantity, counted);
+    // Emptying the shelf takes its whole value along.
+    const costTaken =
+      taken >= raw.stok && taken > 0 ? (raw.hargaBeli ?? 0) : Math.round(unitCostOf(raw) * taken);
+    if (taken > 0) {
+      const left = await moveRawStock(tx, raw, -taken, -costTaken);
+      if (left <= raw.lowStockThreshold) anyLow = true;
+    }
+    if (missing > 0) {
+      anyLow = true;
+      shortages.push({ name: raw.namaBahan, unit: raw.satuan, missing });
+    }
+    breakdown.push({
+      sourceType: "RAW",
+      packedStockId: null,
+      preparedIngredientId: null,
+      rawIngredientId: raw.id,
+      repackedItemId: null,
+      costGroup: raw.costGroup,
+      quantity,
+      costAtUse: Math.round(unitCost * quantity),
+      stockTaken: taken,
+      costTaken,
+    });
+  };
+
+  /** `quantity` is in the pack's own weight unit, like a PACKED row. */
+  const consumePack = async (
+    pack: PackForSale,
+    quantity: number,
+    counted: boolean
+  ) => {
+    const { taken, missing } = takeFrom(pack.stok * pack.weightPerPack, quantity, counted);
+    const unitCost =
+      pack.costPerPack != null
+        ? pack.costPerPack / pack.weightPerPack
+        : packedStockCosts(pack).current;
+    if (taken > 0) {
+      const left = pack.stok - taken / pack.weightPerPack;
+      await tx.packedStock.update({
+        where: { id: pack.id },
+        data: { stok: left > STOCK_TOLERANCE ? left : 0 },
+      });
+      // Packs have no trigger level: "low" means this run is used up.
+      if (left <= STOCK_TOLERANCE) anyLow = true;
+    }
+    if (missing > 0) {
+      anyLow = true;
+      shortages.push({ name: pack.packName, unit: pack.weightUnit, missing });
+    }
+    breakdown.push({
+      sourceType: "PACKED",
+      packedStockId: pack.id,
+      preparedIngredientId: null,
+      rawIngredientId: null,
+      repackedItemId: null,
+      costGroup: pack.sourceIngredient.costGroup,
+      quantity,
+      costAtUse: Math.round(unitCost * quantity),
+      stockTaken: taken,
+      costTaken: Math.round(unitCost * taken),
+    });
+  };
 
   for (const mi of menu.ingredients) {
     const consumed = mi.quantity * transactionQuantity;
 
     if (mi.sourceType === "RAW" && mi.rawIngredientId) {
-      const raw = await tx.rawIngredient.findUnique({
-        where: { id: mi.rawIngredientId },
-      });
-      if (!raw) continue;
-
-      const costAtUse = Math.round(unitCostOf(raw) * consumed);
-      const newStok = await moveRawStock(tx, raw, -consumed, -costAtUse);
-
-      if (newStok <= raw.lowStockThreshold) anyLow = true;
-      totalCogs += costAtUse;
-      breakdown.push({
-        sourceType: "RAW",
-        packedStockId: null,
-        preparedIngredientId: null,
-        rawIngredientId: raw.id,
-        repackedItemId: null,
-        costGroup: raw.costGroup,
-        quantity: consumed,
-        costAtUse,
-      });
+      await consumeRaw(mi.rawIngredientId, consumed, isCounted("RAW", mi.rawIngredientId));
     } else if (mi.sourceType === "REPACKED" && mi.repackedItemId) {
       const repacked = await tx.repackedItem.findUnique({
         where: { id: mi.repackedItemId },
         include: {
           sourceIngredient: true,
           ingredients: { orderBy: { position: "asc" }, include: { rawIngredient: true } },
+          packedStocks: {
+            where: { stok: { gt: 0 }, weightPerPack: { gt: 0 } },
+            orderBy: [{ packedAt: "asc" }, { createdAt: "asc" }],
+            include: PACK_FOR_SALE,
+          },
         },
       });
       if (!repacked) continue;
 
-      // `consumed` is in packs; a blend draws each of its sources down
-      // by that source's own share of the pack.
-      let rawCost = 0;
-      for (const part of repackComposition(repacked)) {
-        const raw = part.rawIngredient;
-        const rawConsumed = part.quantity * consumed;
-        const partCost = unitCostOf(raw) * rawConsumed;
-        rawCost += partCost;
-        const newStok = await moveRawStock(tx, raw, -rawConsumed, -Math.round(partCost));
-
-        if (newStok <= raw.lowStockThreshold) anyLow = true;
+      const counted = repacked.packedStocks.some((pack) => isCounted("PACKED", pack.id));
+      let packsNeeded = consumed;
+      for (const pack of repacked.packedStocks) {
+        if (packsNeeded <= STOCK_TOLERANCE) break;
+        const packs = Math.min(packsNeeded, pack.stok);
+        await consumePack(pack, packs * pack.weightPerPack, counted);
+        packsNeeded -= packs;
       }
-
-      const costAtUse = Math.round(rawCost);
-      totalCogs += costAtUse;
-      breakdown.push({
-        sourceType: "REPACKED",
-        packedStockId: null,
-        preparedIngredientId: null,
-        rawIngredientId: null,
-        repackedItemId: repacked.id,
-        costGroup: repacked.sourceIngredient.costGroup,
-        quantity: consumed,
-        costAtUse,
-      });
+      if (packsNeeded > STOCK_TOLERANCE) {
+        for (const part of repackComposition(repacked)) {
+          await consumeRaw(
+            part.rawIngredient.id,
+            part.quantity * packsNeeded,
+            counted || isCounted("RAW", part.rawIngredient.id)
+          );
+        }
+      }
     } else if (mi.sourceType === "PACKED" && mi.packedStockId) {
-      const packedStock = await tx.packedStock.findUnique({
+      const pack = await tx.packedStock.findUnique({
         where: { id: mi.packedStockId },
-        include: { sourceIngredient: true, ingredients: { include: { rawIngredient: true } } },
+        include: PACK_FOR_SALE,
       });
-      if (!packedStock) continue;
-
-      const costAtUse = Math.round(packedStockCosts(packedStock).current * consumed);
-      const packsConsumed = consumed / packedStock.weightPerPack;
-      const newStok = Math.max(0, packedStock.stok - packsConsumed);
-
-      await tx.packedStock.update({
-        where: { id: packedStock.id },
-        data: { stok: newStok },
-      });
-
-      // PackedStock has no low-stock trigger of its own (it's a
-      // portioning view, not a planned stock pool) — "low" here means
-      // the pack has run out, which is the closest equivalent.
-      if (newStok <= 0) anyLow = true;
-      totalCogs += costAtUse;
-      breakdown.push({
-        sourceType: "PACKED",
-        packedStockId: packedStock.id,
-        preparedIngredientId: null,
-        rawIngredientId: null,
-        repackedItemId: null,
-        costGroup: packedStock.sourceIngredient.costGroup,
-        quantity: consumed,
-        costAtUse,
-      });
+      if (!pack || pack.weightPerPack <= 0) continue;
+      await consumePack(pack, consumed, isCounted("PACKED", pack.id));
     } else if (mi.sourceType === "PREPARED" && mi.preparedIngredientId) {
       const prepared = await tx.preparedIngredient.findUnique({
         where: { id: mi.preparedIngredientId },
       });
       if (!prepared) continue;
 
-      const costAtUse = Math.round(preparedUnitCostOf(prepared) * consumed);
-      const newStok = Math.max(0, prepared.stok - consumed);
-      const newCostBasis = Math.max(0, prepared.totalCostBasis - costAtUse);
-      const newStatus = derivePrepStockHealth(
-        newStok,
-        prepared.lowStockThreshold,
-        prepared.tanggalExpired
+      const { taken, missing } = takeFrom(
+        prepared.stok,
+        consumed,
+        isCounted("PREPARED", prepared.id)
       );
-
-      await tx.preparedIngredient.update({
-        where: { id: prepared.id },
-        data: { stok: newStok, totalCostBasis: newCostBasis, status: newStatus },
-      });
-
-      if (newStatus === "LOW_STOCK" || newStatus === "CRITICAL") anyLow = true;
-      totalCogs += costAtUse;
+      const unitCost =
+        preparedUnitCostOf(prepared) || (await lastPrepUnitCost(tx, prepared.id));
+      const costTaken =
+        taken >= prepared.stok && taken > 0
+          ? prepared.totalCostBasis
+          : Math.round(preparedUnitCostOf(prepared) * taken);
+      if (taken > 0) {
+        const newStok = prepared.stok - taken;
+        const newStatus = derivePrepStockHealth(
+          newStok,
+          prepared.lowStockThreshold,
+          prepared.tanggalExpired
+        );
+        await tx.preparedIngredient.update({
+          where: { id: prepared.id },
+          data: {
+            stok: newStok,
+            totalCostBasis: Math.max(0, prepared.totalCostBasis - costTaken),
+            status: newStatus,
+          },
+        });
+        if (newStatus === "LOW_STOCK" || newStatus === "CRITICAL") anyLow = true;
+      }
+      if (missing > 0) {
+        anyLow = true;
+        shortages.push({ name: prepared.name, unit: prepared.satuan, missing });
+      }
       breakdown.push({
         sourceType: "PREPARED",
         packedStockId: null,
@@ -236,12 +338,19 @@ export async function applyTransactionEffect(
         repackedItemId: null,
         costGroup: prepared.costGroup,
         quantity: consumed,
-        costAtUse,
+        costAtUse: Math.round(unitCost * consumed),
+        stockTaken: taken,
+        costTaken,
       });
     }
   }
 
-  return { stockLowFlag: anyLow, totalCogs, breakdown };
+  return {
+    stockLowFlag: anyLow,
+    totalCogs: breakdown.reduce((sum, row) => sum + row.costAtUse, 0),
+    breakdown,
+    shortages,
+  };
 }
 
 /**
@@ -250,10 +359,9 @@ export async function applyTransactionEffect(
  * and costs come from the snapshot, not the menu's current recipe, so a
  * recipe edited since the sale doesn't skew the give-back.
  *
- * One limit to know: consumption clamps stock at 0, so if a sale took
- * more than was on hand, giving the full snapshot back leaves stock a
- * little higher than before that sale. That only happens when stock was
- * already wrong (sold more than the system knew existed).
+ * Gives back what was really taken (`stockTaken`), not what the recipe
+ * asked for. Rows saved before that was recorded fall back to the full
+ * quantity. Items counted after the sale are left at the counted number.
  */
 export async function reverseTransactionEffect(
   tx: TxClient,
@@ -265,9 +373,22 @@ export async function reverseTransactionEffect(
     preparedIngredientId: string | null;
     quantity: number;
     costAtUse: number;
-  }[]
+    stockTaken: number | null;
+    costTaken: number | null;
+  }[],
+  isCounted: IsCounted = () => false
 ): Promise<void> {
-  for (const ing of ingredients) {
+  for (const row of ingredients) {
+    const ing = {
+      ...row,
+      quantity: row.stockTaken ?? row.quantity,
+      costAtUse: row.costTaken ?? row.costAtUse,
+    };
+    if (ing.quantity <= 0) continue;
+    if (ing.rawIngredientId && isCounted("RAW", ing.rawIngredientId)) continue;
+    if (ing.packedStockId && isCounted("PACKED", ing.packedStockId)) continue;
+    if (ing.preparedIngredientId && isCounted("PREPARED", ing.preparedIngredientId)) continue;
+
     if (ing.sourceType === "RAW" && ing.rawIngredientId) {
       const raw = await tx.rawIngredient.findUnique({ where: { id: ing.rawIngredientId } });
       if (raw) await moveRawStock(tx, raw, ing.quantity, ing.costAtUse);
@@ -291,6 +412,7 @@ export async function reverseTransactionEffect(
       const costTotal = costs.reduce((a, b) => a + b, 0);
       const qtyTotal = parts.reduce((a, p) => a + p.qty, 0);
       for (let i = 0; i < parts.length; i++) {
+        if (isCounted("RAW", parts[i].raw.id)) continue;
         const share = costTotal > 0 ? costs[i] / costTotal : qtyTotal > 0 ? parts[i].qty / qtyTotal : 0;
         await moveRawStock(tx, parts[i].raw, parts[i].qty, Math.round(ing.costAtUse * share));
       }

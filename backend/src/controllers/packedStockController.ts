@@ -1,10 +1,21 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
+import { stockTransaction } from "../utils/stockLock";
 import { deriveStockStatus, comparableLowStockThreshold } from "../utils/stockStatus";
 import { buildPackedStockCode } from "../utils/packedStockCode";
 import { logActivity, diffFields } from "../utils/activityLog";
 import { repackComposition } from "../utils/costing";
+
+/** Stops the transaction and answers with `status`. */
+class RepackError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message);
+  }
+}
 
 const PACKED_STOCK_LOG_FIELDS = [
   "packName",
@@ -153,74 +164,76 @@ export async function createPackedStock(req: Request, res: Response) {
       return res.status(400).json({ message: "packedBy is required" });
     }
 
-    const repackedItem = await prisma.repackedItem.findUnique({
-      where: { id: repackedItemId },
-      include: {
-        sourceIngredient: true,
-        ingredients: { orderBy: { position: "asc" }, include: { rawIngredient: true } },
-      },
-    });
-    if (!repackedItem) return res.status(404).json({ message: "Repacked item not found" });
-    if (repackedItem.status === "INACTIVE") {
-      return res.status(400).json({
-        message: `"${repackedItem.name}" is inactive — reactivate it on Master Data › Repacked Items before recording a run.`,
+    const packed = await stockTransaction(async (tx) => {
+      const repackedItem = await tx.repackedItem.findUnique({
+        where: { id: repackedItemId },
+        include: {
+          sourceIngredient: true,
+          ingredients: { orderBy: { position: "asc" }, include: { rawIngredient: true } },
+        },
       });
-    }
-
-    const source = repackedItem.sourceIngredient;
-    const packName = repackedItem.name;
-    const sourceIngredientId = source.id;
-    const weightPerPack = repackedItem.packSize;
-    // The definition's own hand-entered pack unit — a blend's sources
-    // can each be in a different one.
-    const weightUnit = repackedItem.packUnit;
-
-    // Every source the pack is made of — one for a plain repack,
-    // several for a blend — and all of them must have enough on hand
-    // before anything is deducted.
-    const parts = repackComposition(repackedItem);
-    for (const part of parts) {
-      const needed = Number(qty) * part.quantity;
-      if (needed > part.rawIngredient.stok) {
-        return res.status(400).json({
-          message: `Not enough stock: need ${needed} ${part.rawIngredient.satuan} of "${part.rawIngredient.namaBahan}", only ${part.rawIngredient.stok} available`,
-        });
+      if (!repackedItem) throw new RepackError(404, "Repacked item not found");
+      if (repackedItem.status === "INACTIVE") {
+        throw new RepackError(
+          400,
+          `"${repackedItem.name}" is inactive — reactivate it on Master Data › Repacked Items before recording a run.`
+        );
       }
-    }
 
-    // Repacking doesn't re-price anything — it's the same purchased
-    // material, just re-portioned (or combined) — so it must deduct the
-    // SAME proportional share of hargaBeli that it deducts of stok, from
-    // each source. Every downstream cost calculation (Prep Log, Product
-    // COGS, the ingredient's own Avg Cost/Unit) depends on hargaBeli
-    // always representing "cost basis of CURRENT stok" — skipping this
-    // step would silently inflate that average every time something got
-    // repacked, even though the price actually paid never changed.
-    const snapshot = parts.map((part, position) => {
-      const raw = part.rawIngredient;
-      const unitCost = raw.stok > 0 ? (raw.hargaBeli ?? 0) / raw.stok : 0;
-      const partCostPerPack = Math.round(unitCost * part.quantity);
-      const newStok = raw.stok - Number(qty) * part.quantity;
-      return {
-        raw,
-        position,
-        quantityPerPack: part.quantity,
-        costPerPack: partCostPerPack,
-        newStok,
-        newHargaBeli: Math.max(0, (raw.hargaBeli ?? 0) - partCostPerPack * Number(qty)),
-      };
-    });
-    const costPerPack = snapshot.reduce((sum, s) => sum + s.costPerPack, 0);
+      const source = repackedItem.sourceIngredient;
+      const packName = repackedItem.name;
+      const sourceIngredientId = source.id;
+      const weightPerPack = repackedItem.packSize;
+      // The definition's own hand-entered pack unit — a blend's sources
+      // can each be in a different one.
+      const weightUnit = repackedItem.packUnit;
 
-    const sequence = (await prisma.packedStock.count()) + 1;
-    const stockCode = buildPackedStockCode(
-      source.stockCategory || source.namaBahan,
-      packName,
-      sequence
-    );
+      // Every source the pack is made of — one for a plain repack,
+      // several for a blend — and all of them must have enough on hand
+      // before anything is deducted.
+      const parts = repackComposition(repackedItem);
+      for (const part of parts) {
+        const needed = Number(qty) * part.quantity;
+        if (needed > part.rawIngredient.stok) {
+          throw new RepackError(
+            400,
+            `Not enough stock: need ${needed} ${part.rawIngredient.satuan} of "${part.rawIngredient.namaBahan}", only ${part.rawIngredient.stok} available`
+          );
+        }
+      }
 
-    const [packed] = await prisma.$transaction([
-      prisma.packedStock.create({
+      // Repacking doesn't re-price anything — it's the same purchased
+      // material, just re-portioned (or combined) — so it must deduct the
+      // SAME proportional share of hargaBeli that it deducts of stok, from
+      // each source. Every downstream cost calculation (Prep Log, Product
+      // COGS, the ingredient's own Avg Cost/Unit) depends on hargaBeli
+      // always representing "cost basis of CURRENT stok" — skipping this
+      // step would silently inflate that average every time something got
+      // repacked, even though the price actually paid never changed.
+      const snapshot = parts.map((part, position) => {
+        const raw = part.rawIngredient;
+        const unitCost = raw.stok > 0 ? (raw.hargaBeli ?? 0) / raw.stok : 0;
+        const partCostPerPack = Math.round(unitCost * part.quantity);
+        const newStok = raw.stok - Number(qty) * part.quantity;
+        return {
+          raw,
+          position,
+          quantityPerPack: part.quantity,
+          costPerPack: partCostPerPack,
+          newStok,
+          newHargaBeli: Math.max(0, (raw.hargaBeli ?? 0) - partCostPerPack * Number(qty)),
+        };
+      });
+      const costPerPack = snapshot.reduce((sum, s) => sum + s.costPerPack, 0);
+
+      const sequence = (await tx.packedStock.count()) + 1;
+      const stockCode = buildPackedStockCode(
+        source.stockCategory || source.namaBahan,
+        packName,
+        sequence
+      );
+
+      const created = await tx.packedStock.create({
         data: {
           stockCode,
           repackedItemId,
@@ -242,9 +255,9 @@ export async function createPackedStock(req: Request, res: Response) {
             })),
           },
         },
-      }),
-      ...snapshot.map((s) =>
-        prisma.rawIngredient.update({
+      });
+      for (const s of snapshot) {
+        await tx.rawIngredient.update({
           where: { id: s.raw.id },
           data: {
             stok: s.newStok,
@@ -255,9 +268,10 @@ export async function createPackedStock(req: Request, res: Response) {
               comparableLowStockThreshold(s.raw.lowStockThreshold, s.raw)
             ),
           },
-        })
-      ),
-    ]);
+        });
+      }
+      return created;
+    });
 
     await logActivity(prisma, {
       entityType: "PackedStock",
@@ -270,6 +284,9 @@ export async function createPackedStock(req: Request, res: Response) {
 
     res.status(201).json(packed);
   } catch (error) {
+    if (error instanceof RepackError) {
+      return res.status(error.status).json({ message: error.message });
+    }
     console.error("createPackedStock error:", error);
     res.status(500).json({
       message: error instanceof Error ? error.message : "Failed to create repacked stock",
@@ -400,25 +417,25 @@ export async function updatePackedStock(req: Request, res: Response) {
  */
 export async function deletePackedStock(req: Request, res: Response) {
   try {
-    const existing = await prisma.packedStock.findUnique({
-      where: { id: req.params.id },
-      include: { ingredients: true },
-    });
-    if (!existing) return res.status(404).json({ message: "Repacked stock item not found" });
+    await stockTransaction(async (tx) => {
+      const existing = await tx.packedStock.findUnique({
+        where: { id: req.params.id },
+        include: { ingredients: true },
+      });
+      if (!existing) throw new RepackError(404, "Repacked stock item not found");
 
-    // What this run took from each source, per pack. Runs recorded
-    // before the snapshot existed took everything from their one source.
-    const parts = existing.ingredients.length
-      ? existing.ingredients
-      : [
-          {
-            rawIngredientId: existing.sourceIngredientId,
-            quantityPerPack: existing.weightPerPack,
-            costPerPack: existing.costPerPack ?? 0,
-          },
-        ];
+      // What this run took from each source, per pack. Runs recorded
+      // before the snapshot existed took everything from their one source.
+      const parts = existing.ingredients.length
+        ? existing.ingredients
+        : [
+            {
+              rawIngredientId: existing.sourceIngredientId,
+              quantityPerPack: existing.weightPerPack,
+              costPerPack: existing.costPerPack ?? 0,
+            },
+          ];
 
-    await prisma.$transaction(async (tx) => {
       for (const part of parts) {
         const restoreAmount = existing.stok * part.quantityPerPack;
         if (restoreAmount <= 0) continue;
@@ -453,6 +470,9 @@ export async function deletePackedStock(req: Request, res: Response) {
 
     res.status(204).send();
   } catch (error) {
+    if (error instanceof RepackError) {
+      return res.status(error.status).json({ message: error.message });
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
       return res.status(409).json({
         message:

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { X, Upload, FileSpreadsheet } from "lucide-react";
 import { parseSubExtraReportFile, createExtraSalesImport } from "../../api/extraSales";
 import { ParsedExtraSalesImport } from "../../types/extraSales";
+import { stockPostingNotice } from "../../utils/stockPosting";
 import useLockBodyScroll from "../useLockBodyScroll";
 
 function formatRupiah(value: number) {
@@ -31,12 +32,15 @@ export default function ImportExtraSalesModal({ onClose, onImported }: ImportExt
   const [parseError, setParseError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** Set once the import is saved but needs attention. */
+  const [notice, setNotice] = useState<string | null>(null);
 
   async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
 
+    setNotice(null);
     setParseError(null);
     setSubmitError(null);
     setParsed(null);
@@ -54,9 +58,11 @@ export default function ImportExtraSalesModal({ onClose, onImported }: ImportExt
     setSubmitting(true);
     setSubmitError(null);
     try {
-      await createExtraSalesImport(parsed);
+      const { stockPosting } = await createExtraSalesImport(parsed);
       onImported();
-      onClose();
+      const message = stockPostingNotice(stockPosting);
+      if (message) setNotice(message);
+      else onClose();
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "Failed to import this file.");
     } finally {
@@ -164,6 +170,11 @@ export default function ImportExtraSalesModal({ onClose, onImported }: ImportExt
           {parseError && (
             <p className="text-sm text-status-low bg-status-lowBg rounded-md px-3 py-2">{parseError}</p>
           )}
+          {notice && (
+            <p className="text-sm text-parang-text bg-accent-warningBg rounded-md px-3 py-2">
+              {notice}
+            </p>
+          )}
           {submitError && (
             <p className="text-sm text-status-low bg-status-lowBg rounded-md px-3 py-2">{submitError}</p>
           )}
@@ -175,12 +186,12 @@ export default function ImportExtraSalesModal({ onClose, onImported }: ImportExt
             onClick={onClose}
             className="px-4 py-2 rounded-md border border-parang-outline text-parang-text text-sm font-medium hover:bg-white"
           >
-            Cancel
+            {notice ? "Tutup" : "Cancel"}
           </button>
           <button
             type="button"
             onClick={handleConfirm}
-            disabled={!parsed || submitting}
+            disabled={!parsed || submitting || notice !== null}
             className="px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep disabled:opacity-50"
           >
             {submitting ? "Importing..." : "Import"}

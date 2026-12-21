@@ -154,8 +154,8 @@ export default function RestockList({ items, onPurchase }: RestockListProps) {
                 >
                   <ShoppingCart className="h-4 w-4" />
                   {chosen.length === 0
-                    ? "Pilih barang dulu"
-                    : `Isi form pembelian (${chosen.length} barang)`}
+                    ? "Pilih barang terlebih dahulu"
+                    : `Catat pembelian (${chosen.length} barang)`}
                 </button>
               )}
             </div>

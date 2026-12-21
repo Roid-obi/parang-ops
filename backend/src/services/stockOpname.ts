@@ -1,5 +1,6 @@
 import { InventoryItemType, Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
+import { stockTransaction } from "../utils/stockLock";
 import { logActivity } from "../utils/activityLog";
 import { daysBetween, jakartaDay } from "../utils/jakartaDate";
 import { baseUnitsPerPurchaseUnit } from "../utils/purchaseUnit";
@@ -186,7 +187,7 @@ export async function createStockOpname(params: {
   countedBy: string;
 }) {
   const { lines, note, countedBy } = params;
-  return prisma.$transaction(
+  return stockTransaction(
     async (tx) => {
       const items = await loadItems(tx);
       const keyOf = (i: { itemType: string; itemId: string }) => `${i.itemType}:${i.itemId}`;

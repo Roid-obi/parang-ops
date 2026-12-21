@@ -134,6 +134,7 @@ interface AdjustmentLogBoardProps {
 export default function AdjustmentLogBoard({ category, activePage, onNavigateTab }: AdjustmentLogBoardProps) {
   const [items, setItems] = useState<LogRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [year, setYear] = useState(new Date().getFullYear());
   const [month, setMonth] = useState<number | "">("");
@@ -145,8 +146,9 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
     setLoading(true);
     try {
       setItems(await fetchRows(category));
+      setError(null);
     } catch (err) {
-      console.error(`Failed to load ${title}:`, err);
+      setError(err instanceof Error ? err.message : `${title} gagal dimuat.`);
     } finally {
       setLoading(false);
     }
@@ -240,6 +242,8 @@ export default function AdjustmentLogBoard({ category, activePage, onNavigateTab
 
         {loading && items.length === 0 ? (
           <p className="text-sm text-parang-subtle">Loading {title.toLowerCase()}...</p>
+        ) : error ? (
+          <p className="text-sm text-status-low">{error}</p>
         ) : visible.length === 0 ? (
           <p className="text-sm text-parang-subtle">No records match the current search or filters.</p>
         ) : (

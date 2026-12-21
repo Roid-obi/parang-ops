@@ -1,6 +1,7 @@
 import { InventoryItemType, AdjustmentCategory, WasteReason } from "@prisma/client";
 import { derivePrepStockHealth, deriveStockStatus, comparableLowStockThreshold } from "../utils/stockStatus";
 import prisma from "../prismaClient";
+import { stockTransaction } from "../utils/stockLock";
 import { logActivity } from "../utils/activityLog";
 import { describeWasteReason } from "../utils/wasteReason";
 
@@ -8,6 +9,14 @@ const ADJUSTMENT_CATEGORY_LABELS: Record<AdjustmentCategory, string> = {
   USAGE: "Usage",
   WASTE: "Waste",
 };
+
+/** Material lost during a portal job had already left stock, so deleting
+ * the record would put back stock that is gone. */
+export class PortalWasteError extends Error {
+  constructor() {
+    super("Catatan ini berasal dari portal kerja sehingga tidak dapat dihapus. Pembatalan dilakukan melalui Pemeriksaan Harian.");
+  }
+}
 
 export interface CreateAdjustmentParams {
   category: AdjustmentCategory;
@@ -22,7 +31,7 @@ export interface CreateAdjustmentParams {
 }
 
 export async function createAdjustment(params: CreateAdjustmentParams) {
-  return await prisma.$transaction(async (tx) => {
+  return await stockTransaction(async (tx) => {
     let costDelta = 0;
     let itemName = "";
 
@@ -157,9 +166,10 @@ export async function createAdjustment(params: CreateAdjustmentParams) {
 }
 
 export async function deleteAdjustment(id: string, actorName?: string) {
-  return await prisma.$transaction(async (tx) => {
+  return await stockTransaction(async (tx) => {
     const adj = await tx.inventoryAdjustment.findUnique({ where: { id } });
     if (!adj) throw new Error("Adjustment not found");
+    if (adj.workJobId) throw new PortalWasteError();
 
     let itemName = "Unknown item";
 

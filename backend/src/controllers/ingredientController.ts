@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import prisma from "../prismaClient";
+import { stockTransaction } from "../utils/stockLock";
 import { deriveStockStatus, comparableLowStockThreshold } from "../utils/stockStatus";
 import { applyAdjustment } from "../utils/rawIngredientStock";
 import { stockItemCosts } from "../utils/costing";
@@ -756,10 +757,11 @@ export async function adjustIngredient(req: Request, res: Response) {
       });
     }
 
-    const ingredient = await prisma.$transaction((tx) =>
+    const ingredient = await stockTransaction((tx) =>
       applyAdjustment(tx, req.params.id, {
         quantityDelta: Number(quantityDelta),
-        recordedBy,
+        // The logged-in account, not a name the client can make up.
+        recordedBy: req.actorName ?? recordedBy,
         note,
       })
     );
@@ -832,7 +834,9 @@ export async function getIngredientUsageHistory(req: Request, res: Response) {
       // (already in this ingredient's own unit, no conversion needed)
       // — also joined through packedStock.sourceIngredientId.
       prisma.transactionIngredient.findMany({
-        where: { packedStock: { sourceIngredientId: rawIngredientId } },
+        where: {
+          OR: [{ rawIngredientId }, { packedStock: { sourceIngredientId: rawIngredientId } }],
+        },
         include: {
           transaction: {
             select: { orderId: true, category: true, menuName: true, createdAt: true },

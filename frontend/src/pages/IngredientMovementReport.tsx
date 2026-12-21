@@ -40,14 +40,24 @@ const TYPE_LABELS: Record<LedgerCategory, string> = {
   STOCK_ADJUSTMENT: "Stock Adjustment",
 };
 
+const EXPORT_TYPE_LABELS: Record<LedgerCategory, string> = {
+  PURCHASE: "Pembelian",
+  SALE: "HPP penjualan",
+  WASTE: "Waste",
+  USAGE_INTERNAL: "Pemakaian internal",
+  CALIBRATION: "Kalibrasi",
+  STOCK_ADJUSTMENT: "Penyesuaian stok",
+};
+
 const EXPORT_COLUMNS: ExportColumn[] = [
-  { header: "Date", key: "date" },
-  { header: "Item", key: "itemName" },
-  { header: "Type", key: "type" },
-  { header: "Qty", key: "quantity" },
-  { header: "Amount", key: "amount" },
-  { header: "Note", key: "note" },
-  { header: "Recorded By", key: "recordedBy" },
+  { header: "Tanggal", key: "date", kind: "date" },
+  { header: "Nama", key: "itemName" },
+  { header: "Jenis", key: "type" },
+  { header: "Jumlah", key: "quantity", kind: "number" },
+  { header: "Satuan", key: "unit" },
+  { header: "Nilai (Rp)", key: "amount", kind: "rupiah" },
+  { header: "Catatan", key: "note" },
+  { header: "Dicatat oleh", key: "recordedBy" },
 ];
 
 function formatCurrency(amount: number) {
@@ -61,19 +71,32 @@ function formatCurrency(amount: number) {
 function dateRangeFor(year: number, month: number | "") {
   const start = month === "" ? new Date(year, 0, 1) : new Date(year, month, 1);
   const end = month === "" ? new Date(year, 11, 31) : new Date(year, month + 1, 0);
-  const toIso = (d: Date) => d.toISOString().slice(0, 10);
+  // Not toISOString: midnight in Jakarta is still the day before in UTC.
+  const toIso = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   return { startDate: toIso(start), endDate: toIso(end) };
+}
+
+/** "2026-12-01" to "1 Desember 2026". */
+function dayLabel(day: string) {
+  return new Date(day).toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 function toExportRow(row: LedgerRow) {
   return {
-    date: new Date(row.date).toLocaleDateString("en-GB"),
+    date: row.date,
     itemName: row.itemName,
-    type: TYPE_LABELS[row.type],
-    quantity: row.quantity != null ? `${row.quantity}${row.unit ? " " + row.unit : ""}` : "—",
-    amount: formatCurrency(row.amount),
-    note: row.note || "—",
-    recordedBy: row.recordedBy || "—",
+    type: EXPORT_TYPE_LABELS[row.type],
+    quantity: row.quantity,
+    unit: row.unit ?? (row.quantity != null ? "pcs" : ""),
+    amount: row.amount,
+    note: row.note || "",
+    recordedBy: row.recordedBy || "",
   };
 }
 
@@ -150,31 +173,37 @@ export default function IngredientMovementReportPage({
 
   const summaryLines = summary
     ? [
-        { label: "Total Inflow", value: formatCurrency(summary.totalPemasukan) },
-        { label: "Total Outflow", value: formatCurrency(summary.totalPengeluaran) },
-        { label: "Net", value: formatCurrency(summary.net) },
-        { label: "Stock Adjustments (Net)", value: formatCurrency(summary.stockAdjustment.net) },
-        { label: "Ending Stock Value", value: formatCurrency(summary.endingStockValue) },
+        { label: "Periode", value: `${dayLabel(startDate)} s.d. ${dayLabel(endDate)}` },
+        { label: "Pembelian", value: summary.totalPemasukan },
+        { label: "Pemakaian (HPP, waste, internal, kalibrasi)", value: summary.totalPengeluaran },
+        { label: "Pembelian dikurangi pemakaian", value: summary.net },
+        { label: "Penyesuaian stok (bersih)", value: summary.stockAdjustment.net },
+        { label: "Nilai stok saat laporan dibuat", value: summary.endingStockValue },
       ]
     : undefined;
 
   async function loadAllFilteredRows(): Promise<LedgerRow[]> {
-    const data = await fetchMovementLedger({
-      startDate,
-      endDate,
-      category: category || undefined,
-      search: search || undefined,
-      page: 1,
-      pageSize: 10000,
-    });
-    return data.rows;
+    const all: LedgerRow[] = [];
+    // The server gives at most 1,000 rows at a time.
+    for (let page = 1; ; page++) {
+      const data = await fetchMovementLedger({
+        startDate,
+        endDate,
+        category: category || undefined,
+        search: search || undefined,
+        page,
+        pageSize: 1000,
+      });
+      all.push(...data.rows);
+      if (data.rows.length === 0 || all.length >= data.total) return all;
+    }
   }
 
   async function handleExportExcel() {
     const allRows = await loadAllFilteredRows();
     exportToExcel(
       "ingredient-movement-report",
-      "Ingredient Movement Report",
+      "Pergerakan Bahan",
       EXPORT_COLUMNS,
       allRows.map(toExportRow),
       summaryLines
@@ -185,7 +214,7 @@ export default function IngredientMovementReportPage({
     const allRows = await loadAllFilteredRows();
     exportToPdf(
       "ingredient-movement-report",
-      "Ingredient Movement Report — Export",
+      "Laporan Pergerakan Bahan",
       EXPORT_COLUMNS,
       allRows.map(toExportRow),
       summaryLines

@@ -17,12 +17,10 @@ const PAGE_SIZE = 20;
 
 interface PurchaseHistoryProps {
   search: string;
-  /** Changes whenever a purchase was added, to reload the list. */
-  refreshKey: number;
 }
 
 /** Every recorded purchase, newest first. */
-export default function PurchaseHistory({ search, refreshKey }: PurchaseHistoryProps) {
+export default function PurchaseHistory({ search }: PurchaseHistoryProps) {
   const [month, setMonth] = useState("");
   const [status, setStatus] = useState<PurchaseStatusFilter>("");
   const [page, setPage] = useState(1);
@@ -55,7 +53,7 @@ export default function PurchaseHistory({ search, refreshKey }: PurchaseHistoryP
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
-  }, [load, refreshKey]);
+  }, [load]);
 
   useRefreshOnShow(load);
 

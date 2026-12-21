@@ -4,6 +4,7 @@ import { percentDelta } from "../utils/analyticsPeriod";
 import { comparableLowStockThreshold, deriveStockTier } from "../utils/stockStatus";
 import { getInventoryValue } from "../services/inventoryValue";
 import { getPurchaseTotals } from "../services/purchaseTotals";
+import { runchiseOptionCosts } from "../utils/runchiseImport";
 import { buildProductIndex, resolveProductsForRows, ProductIndex } from "./salesImportController";
 import { productNameKey } from "../utils/productName";
 
@@ -71,16 +72,22 @@ function overlappingImportsWhere(from: Date, to: Date) {
 }
 
 type ResolvedRow = Awaited<ReturnType<typeof resolveProductsForRows>>[number] & {
+  importId: string;
   salesRp: number;
   refundRp: number;
   hppRefund: number;
   quantitySold: number;
 };
 
+/** Omzet: money given back isn't revenue. */
+function netSalesOf(row: ResolvedRow): number {
+  return row.salesRp - row.refundRp;
+}
+
 /** Gross Profit, defined exactly as Sales Log's own detail endpoint
  * defines it (getSalesImportById) — never a second formula. */
 function grossProfitOf(row: ResolvedRow): number {
-  return row.salesRp - row.refundRp - row.hpp + row.hppRefund;
+  return netSalesOf(row) - row.hpp + row.hppRefund;
 }
 
 /**
@@ -88,6 +95,10 @@ function grossProfitOf(row: ResolvedRow): number {
  * Product Master by product name using Sales Log's own resolver — so HPP, product
  * name, and category here are identical to what the Sales Log page
  * shows, rather than a parallel re-derivation.
+ *
+ * The one addition: what a Runchise import's options cost is spread over
+ * its rows by sales. The report doesn't say which product each option went
+ * with, but the totals must include it.
  */
 async function loadSalesRows(
   from: Date,
@@ -96,10 +107,26 @@ async function loadSalesRows(
 ): Promise<ResolvedRow[]> {
   const imports = await prisma.salesImport.findMany({
     where: overlappingImportsWhere(from, to),
-    select: { rows: true },
+    select: { id: true, rows: { include: { transaction: { select: { cogsAmount: true } } } } },
   });
   const rows = imports.flatMap((i) => i.rows);
-  return (await resolveProductsForRows(rows, productIndex)) as ResolvedRow[];
+  const resolved = (await resolveProductsForRows(rows, productIndex)) as ResolvedRow[];
+
+  const optionCosts = await runchiseOptionCosts(imports.map((i) => i.id));
+  for (const [importId, cost] of optionCosts) {
+    const importRows = resolved.filter((row) => row.importId === importId);
+    const sales = importRows.reduce((sum, row) => sum + row.salesRp, 0);
+    if (sales <= 0) continue;
+    let soldSoFar = 0;
+    let given = 0;
+    for (const row of importRows) {
+      soldSoFar += row.salesRp;
+      const upToHere = Math.round((cost * soldSoFar) / sales);
+      row.hpp += upToHere - given;
+      given = upToHere;
+    }
+  }
+  return resolved;
 }
 
 interface SalesTotals {
@@ -112,7 +139,7 @@ interface SalesTotals {
 function totalSales(rows: ResolvedRow[]): SalesTotals {
   return rows.reduce<SalesTotals>(
     (acc, row) => ({
-      revenue: acc.revenue + row.salesRp,
+      revenue: acc.revenue + netSalesOf(row),
       quantitySold: acc.quantitySold + row.quantitySold,
       hpp: acc.hpp + row.hpp,
       grossProfit: acc.grossProfit + grossProfitOf(row),
@@ -288,7 +315,7 @@ export async function getDashboard(req: Request, res: Response) {
     for (const row of salesRows) {
       if (!row.productId) continue;
       const entry = perProduct.get(row.productId) ?? { revenue: 0, grossProfit: 0 };
-      entry.revenue += row.salesRp;
+      entry.revenue += netSalesOf(row);
       entry.grossProfit += grossProfitOf(row);
       perProduct.set(row.productId, entry);
     }
@@ -469,7 +496,7 @@ export async function getDashboard(req: Request, res: Response) {
            * lets the UI mark the ones the KPIs above are actually built
            * from, since the list itself spans every month. */
           inSelectedMonth: imp.periodStart <= to && imp.periodEnd >= from,
-          revenue: resolved.reduce((sum, row) => sum + row.salesRp, 0),
+          revenue: resolved.reduce((sum, row) => sum + netSalesOf(row), 0),
           matchedProducts: matched.size,
           unmatchedProducts: unmatched.size,
           // There is no stored status column — an import is "Synced" once

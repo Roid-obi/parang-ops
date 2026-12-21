@@ -1,5 +1,5 @@
 import { API_URL } from "./config";
-import { AccountRole } from "../types/auth";
+import { AccountRole, AccountTask } from "../types/auth";
 import { StaffPosition } from "../types/staff";
 
 const BASE_URL = `${API_URL}/api/accounts`;
@@ -17,6 +17,7 @@ export interface Account {
   username: string;
   displayName: string;
   role: AccountRole;
+  tasks: AccountTask[];
   isActive: boolean;
   mustChangePassword: boolean;
   lockedUntil: string | null;
@@ -67,6 +68,7 @@ export async function fetchAuthEvents(limit = 50): Promise<AuthEvent[]> {
 export interface NewAccountInput {
   username: string;
   role: AccountRole;
+  tasks: AccountTask[];
   staffId: string | null;
   displayName?: string;
 }
@@ -85,7 +87,7 @@ export async function createAccount(
 
 export async function updateAccount(
   id: string,
-  patch: Partial<Pick<Account, "username" | "displayName" | "role" | "isActive">> & { staffId?: string | null }
+  patch: Partial<Pick<Account, "username" | "displayName" | "role" | "tasks" | "isActive">> & { staffId?: string | null }
 ): Promise<Account> {
   const data = await handleResponse<{ account: Account }>(
     await fetch(`${BASE_URL}/${id}`, {

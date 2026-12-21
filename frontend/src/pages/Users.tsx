@@ -13,7 +13,14 @@ import {
   revokeAccountSessions,
   updateAccount,
 } from "../api/accounts";
-import { AccountRole, ROLE_DESCRIPTIONS, ROLE_LABELS } from "../types/auth";
+import {
+  AccountRole,
+  AccountTask,
+  ROLE_DESCRIPTIONS,
+  ROLE_LABELS,
+  TASK_DESCRIPTIONS,
+  TASK_LABELS,
+} from "../types/auth";
 import { POSITION_LABELS, StaffPosition } from "../types/staff";
 import { DatabaseTab } from "../types/navigation";
 import { useAuth } from "../context/AuthContext";
@@ -125,7 +132,7 @@ export default function UsersPage(_props: UsersPageProps) {
   function askRevoke(account: Account) {
     setConfirm({
       title: `Keluarkan ${account.username} dari semua perangkat?`,
-      body: "Akun tetap aktif. Orangnya cukup masuk lagi dengan password yang sama.",
+      body: "Akun tetap aktif. Pengguna dapat masuk kembali dengan password yang sama.",
       action: async () => {
         await revokeAccountSessions(account.id);
         setToast(`${account.username} sudah dikeluarkan dari semua perangkat.`);
@@ -139,8 +146,8 @@ export default function UsersPage(_props: UsersPageProps) {
     setConfirm({
       title: deactivate ? `Nonaktifkan ${account.username}?` : `Aktifkan lagi ${account.username}?`,
       body: deactivate
-        ? "Akses dicabut saat ini juga: semua perangkat yang masuk dengan akun ini langsung keluar dan tidak bisa masuk lagi."
-        : "Orang ini bisa masuk lagi dengan password terakhirnya.",
+        ? "Akses dicabut saat ini juga: semua perangkat yang masuk dengan akun ini langsung keluar dan tidak dapat masuk kembali."
+        : "Pengguna dapat masuk kembali dengan password terakhir.",
       action: async () => {
         await updateAccount(account.id, { isActive: !account.isActive });
         setToast(deactivate ? `${account.username} dinonaktifkan.` : `${account.username} aktif kembali.`);
@@ -358,6 +365,12 @@ function AccountCard({
           </dd>
         </div>
         <div>
+          <dt className="inline text-parang-subtle">Tugas: </dt>
+          <dd className="inline text-parang-text">
+            {account.tasks.map((task) => TASK_LABELS[task]).join(", ") || "tanpa portal"}
+          </dd>
+        </div>
+        <div>
           <dt className="inline text-parang-subtle">Terakhir masuk: </dt>
           <dd className="inline text-parang-text">{formatDateTime(account.lastLoginAt)}</dd>
         </div>
@@ -459,6 +472,7 @@ function AccountFormModal({
   );
   const [displayName, setDisplayName] = useState(editing?.displayName ?? presetStaff?.fullName ?? "");
   const [role, setRole] = useState<AccountRole>(editing?.role ?? suggestedRole(presetStaff?.position));
+  const [tasks, setTasks] = useState<AccountTask[]>(editing?.tasks ?? []);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -497,6 +511,7 @@ function AccountFormModal({
           username: cleanUsername,
           displayName: displayName.trim() || editing.displayName,
           role,
+          tasks,
           staffId: staffId || null,
         });
         onSaved(`Akun ${cleanUsername} disimpan.`);
@@ -504,6 +519,7 @@ function AccountFormModal({
         const { account, temporaryPassword } = await createAccount({
           username: cleanUsername,
           role,
+          tasks,
           staffId: staffId || null,
           displayName: displayName.trim() || undefined,
         });
@@ -581,6 +597,8 @@ function AccountFormModal({
           </div>
         </fieldset>
 
+        <TaskPicker role={role} value={tasks} onChange={setTasks} />
+
         {!editing && (
           <p className="flex items-start gap-2 rounded-md bg-info-container px-3 py-2.5 text-sm text-parang-text">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
@@ -613,6 +631,48 @@ function AccountFormModal({
         </div>
       </form>
     </ModalShell>
+  );
+}
+
+function TaskPicker({
+  role,
+  value,
+  onChange,
+}: {
+  role: AccountRole;
+  value: AccountTask[];
+  onChange: (tasks: AccountTask[]) => void;
+}) {
+  return (
+    <fieldset>
+      <legend className="mb-1 block text-sm font-semibold text-parang-text">Tugas di portal kerja</legend>
+      <p className="mb-2 text-sm text-parang-subtle">
+        {role === "OPS"
+          ? "Dapat memilih lebih dari satu. Jika ada yang dipilih, akun ini hanya dapat membuka portal tugasnya dan absensi."
+          : "Owner dan Admin dapat membuka semua portal. Pilihan ini hanya menandai petugas yang bertanggung jawab."}
+      </p>
+      <div className="space-y-2">
+        {(Object.keys(TASK_LABELS) as AccountTask[]).map((task) => (
+          <label
+            key={task}
+            className={`flex min-h-[56px] cursor-pointer items-start gap-3 rounded-lg border p-3 ${
+              value.includes(task) ? "border-accent-primary bg-accent-primary/5" : "border-parang-outline"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={value.includes(task)}
+              onChange={(e) => onChange(e.target.checked ? [...value, task] : value.filter((t) => t !== task))}
+              className="mt-1 h-5 w-5"
+            />
+            <span>
+              <span className="block font-semibold text-parang-text">{TASK_LABELS[task]}</span>
+              <span className="block text-sm text-parang-subtle">{TASK_DESCRIPTIONS[task]}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 

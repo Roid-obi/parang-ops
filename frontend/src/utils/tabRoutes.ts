@@ -5,6 +5,14 @@ import { DatabaseTab } from "../types/navigation";
  * trusting any path segment, so a mistyped or outdated URL lands on
  * Dashboard instead of a blank screen. */
 const TABS: readonly DatabaseTab[] = [
+  "belanja",
+  "terima-barang",
+  "kerja-repack",
+  "kerja-prep",
+  "cek-harian",
+  "kelola-pembelian",
+  "kelola-prep",
+  "kelola-repack",
   "dashboard",
   "owner-dashboard",
   "sales-log",

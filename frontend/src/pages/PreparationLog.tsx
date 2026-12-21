@@ -5,7 +5,6 @@ import PageHeader from "../components/PageHeader";
 import ExportMenu from "../components/ExportMenu";
 import ResetConfirmModal from "../components/ResetConfirmModal";
 import PrepLogCard from "../components/prepLog/PrepLogCard";
-import AddPrepLogModal from "../components/prepLog/AddPrepLogModal";
 import PrepLogDetailsModal from "../components/prepLog/PrepLogDetailsModal";
 import PrepBatchFormModal from "../components/prepLog/PrepBatchFormModal";
 import { MONTH_NAMES, formatBatchRange } from "../components/prepLog/prepBatchUtils";
@@ -84,7 +83,6 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
   const [batchesLoading, setBatchesLoading] = useState(false);
   const [batchModal, setBatchModal] = useState<{ editing: PrepBatch | null } | null>(null);
 
-  const [modalOpen, setModalOpen] = useState(false);
   const [viewing, setViewing] = useState<PreparedIngredient | null>(null);
   const [resetModalOpen, setResetModalOpen] = useState(false);
 
@@ -169,7 +167,6 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
     });
   }, [items, search, filters, month, batchId, batches]);
 
-  const selectedBatch = batches.find((b) => b.id === batchId) ?? null;
 
   async function handleDelete(item: PreparedIngredient) {
     const confirmed = window.confirm(
@@ -272,11 +269,10 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
               <ExportMenu onExportExcel={handleExportExcel} onExportPdf={handleExportPdf} />
               <button
                 type="button"
-                onClick={() => setModalOpen(true)}
+                onClick={() => onNavigateTab("kerja-prep")}
                 className="flex items-center gap-2 px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep"
               >
-                <Plus className="w-4 h-4" />
-                New Item
+                Catat di portal Prep
               </button>
             </div>
           </div>
@@ -399,7 +395,7 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
         ) : visible.length === 0 ? (
           <p className="text-sm text-parang-subtle">
             {items.length === 0
-              ? 'No prep batches logged yet — use "New Item" to log your first one.'
+              ? "Belum ada catatan prep. Pencatatan dilakukan melalui portal Prep."
               : "No prep stock matches the current search or filters."}
           </p>
         ) : (
@@ -416,16 +412,6 @@ export default function PreparationLogPage({ onNavigateTab }: PreparationLogPage
           item={viewing}
           onClose={() => setViewing(null)}
           onDelete={handleDelete}
-        />
-      )}
-
-      {modalOpen && (
-        <AddPrepLogModal
-          onClose={() => setModalOpen(false)}
-          onSaved={reloadAll}
-          defaultYear={month === "" ? undefined : year}
-          defaultMonth={month === "" ? undefined : month + 1}
-          defaultBatchId={selectedBatch?.id}
         />
       )}
 

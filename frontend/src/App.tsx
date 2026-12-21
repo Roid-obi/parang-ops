@@ -33,6 +33,12 @@ const pageLoaders = {
   UsersPage: () => import("./pages/Users"),
   OwnerDashboardPage: () => import("./pages/OwnerDashboard"),
   StockOpnamePage: () => import("./pages/StockOpname"),
+  PurchasingPortal: () => import("./pages/portal/PurchasingPortal"),
+  ReceivingPortal: () => import("./pages/portal/ReceivingPortal"),
+  JobPortal: () => import("./pages/portal/JobPortal"),
+  SupervisorPortal: () => import("./pages/portal/SupervisorPortal"),
+  PurchasingManagement: () => import("./pages/manage/PurchasingManagement"),
+  JobManagement: () => import("./pages/manage/JobManagement"),
 };
 const SalesLogPage = lazy(pageLoaders.SalesLogPage);
 const EkstraTrackingPage = lazy(pageLoaders.EkstraTrackingPage);
@@ -53,6 +59,12 @@ const IngredientMovementReportPage = lazy(pageLoaders.IngredientMovementReportPa
 const UsersPage = lazy(pageLoaders.UsersPage);
 const OwnerDashboardPage = lazy(pageLoaders.OwnerDashboardPage);
 const StockOpnamePage = lazy(pageLoaders.StockOpnamePage);
+const PurchasingPortal = lazy(pageLoaders.PurchasingPortal);
+const ReceivingPortal = lazy(pageLoaders.ReceivingPortal);
+const JobPortal = lazy(pageLoaders.JobPortal);
+const SupervisorPortal = lazy(pageLoaders.SupervisorPortal);
+const PurchasingManagement = lazy(pageLoaders.PurchasingManagement);
+const JobManagement = lazy(pageLoaders.JobManagement);
 
 function preloadAllPages() {
   Object.values(pageLoaders).forEach((load) => void load());
@@ -94,7 +106,6 @@ function AppContent() {
   const [visitedTabs, setVisitedTabs] = useState<DatabaseTab[]>(() => [activeTab]);
   const scrollByTab = useRef(new Map<DatabaseTab, number>());
   const { user } = useAuth();
-  const role = user?.role;
 
   useEffect(() => {
     const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1500));
@@ -105,15 +116,15 @@ function AppContent() {
   // Dashboard for OPS staff) is swapped for the role's home page. The
   // server would answer 403 anyway; this just avoids an empty screen.
   useEffect(() => {
-    if (canOpenTab(role, activeTab)) return;
-    const home = homeTabFor(role);
+    if (canOpenTab(user, activeTab)) return;
+    const home = homeTabFor(user);
     window.history.replaceState(null, "", pathForTab(home));
     setVisitedTabs((prev) => {
-      const allowed = prev.filter((t) => canOpenTab(role, t));
+      const allowed = prev.filter((t) => canOpenTab(user, t));
       return allowed.includes(home) ? allowed : [...allowed, home];
     });
     setActiveTab(home);
-  }, [role, activeTab]);
+  }, [user, activeTab]);
 
   // The window is the scroll container every page shares, so each kept
   // page's scroll position is saved on leave and put back on return.
@@ -123,12 +134,12 @@ function AppContent() {
 
   const showTab = useCallback(
     (requested: DatabaseTab) => {
-      const tab = canOpenTab(role, requested) ? requested : homeTabFor(role);
+      const tab = canOpenTab(user, requested) ? requested : homeTabFor(user);
       scrollByTab.current.set(activeTab, window.scrollY);
       setVisitedTabs((prev) => (prev.includes(tab) ? prev : [...prev, tab]));
       setActiveTab(tab);
     },
-    [activeTab, role]
+    [activeTab, user]
   );
 
   /** In-app navigation (sidebar, page links): one browser history entry
@@ -168,7 +179,7 @@ function AppContent() {
           it shows its data, filters and pagination instantly instead of
           refetching from scratch. Pages refresh themselves quietly on
           return when needed (see useRefreshOnShow). */}
-      {visitedTabs.filter((tab) => canOpenTab(role, tab)).map((tab) => (
+      {visitedTabs.filter((tab) => canOpenTab(user, tab)).map((tab) => (
         <div key={tab} className={tab === activeTab ? "contents" : "hidden"}>
           <PageActivityProvider value={tab === activeTab}>
             <Suspense fallback={<PageFallback />}>{renderPage(tab, navigate)}</Suspense>
@@ -181,6 +192,22 @@ function AppContent() {
 
 function renderPage(tab: DatabaseTab, onNavigateTab: (tab: DatabaseTab) => void) {
   switch (tab) {
+    case "belanja":
+      return <PurchasingPortal />;
+    case "terima-barang":
+      return <ReceivingPortal />;
+    case "kerja-repack":
+      return <JobPortal type="REPACK" />;
+    case "kerja-prep":
+      return <JobPortal type="PREP" />;
+    case "cek-harian":
+      return <SupervisorPortal />;
+    case "kelola-pembelian":
+      return <PurchasingManagement />;
+    case "kelola-prep":
+      return <JobManagement key="PREP" type="PREP" />;
+    case "kelola-repack":
+      return <JobManagement key="REPACK" type="REPACK" />;
     case "category-list":
       return <CategoryListPage onNavigateTab={onNavigateTab} />;
     case "products":
@@ -220,7 +247,7 @@ function renderPage(tab: DatabaseTab, onNavigateTab: (tab: DatabaseTab) => void)
     case "stock-opname":
       return <StockOpnamePage />;
     case "owner-dashboard":
-      return <OwnerDashboardPage />;
+      return <OwnerDashboardPage onNavigateTab={onNavigateTab} />;
     case "users":
       return <UsersPage onNavigateTab={onNavigateTab} />;
     case "dashboard":

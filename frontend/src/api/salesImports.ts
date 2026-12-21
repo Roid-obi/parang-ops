@@ -1,4 +1,5 @@
 import { API_URL } from "./config";
+import { StockPosting } from "../utils/stockPosting";
 // xlsx (~400 KB) is imported on demand in parseSalesReportFile, so
 // it only downloads when someone actually imports a sales report.
 import {
@@ -7,6 +8,12 @@ import {
   SalesImportRow,
   SalesImportSummary,
 } from "../types/salesImport";
+import {
+  assertPeriodFinished,
+  isRunchiseReport,
+  ParsedRunchiseImport,
+  parseRunchiseSalesReport,
+} from "./runchiseReport";
 
 const BASE_URL = `${API_URL}/api/sales-imports`;
 
@@ -33,7 +40,7 @@ export async function fetchSalesImportById(id: string): Promise<SalesImportDetai
 export async function createSalesImport(
   parsed: ParsedSalesImport,
   importedBy?: string
-): Promise<SalesImportDetail> {
+): Promise<SalesImportDetail & { stockPosting: StockPosting }> {
   const res = await fetch(BASE_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -42,9 +49,25 @@ export async function createSalesImport(
   return handleResponse(res);
 }
 
+/** Saves a Runchise file's products and options together. */
+export async function createRunchiseImport(
+  parsed: ParsedRunchiseImport
+): Promise<{ id: string; stockPosting: StockPosting }> {
+  const res = await fetch(`${BASE_URL}/runchise`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sales: parsed.sales, extras: parsed.extras }),
+  });
+  return handleResponse(res);
+}
+
+/** Whether an import came from Runchise — its products and options are
+ * deleted together (see the backend's utils/runchiseImport.ts). */
+export const isRunchiseImport = (importId: string) => importId.startsWith("runchise-");
+
 /** Deducts stock for every imported row that's linked to a product but
  * not deducted yet — across all periods (older imports included). */
-export async function postPendingSales(): Promise<{ posted: number; unmatched: number }> {
+export async function postPendingSales(): Promise<StockPosting> {
   const res = await fetch(`${BASE_URL}/post-pending`, { method: "POST" });
   return handleResponse(res);
 }
@@ -177,14 +200,26 @@ export function parseMajooSalesReport(fileName: string, sheetRows: unknown[][]):
   return { periodStart, periodEnd, totalPenjualan, totalLabaKotor, totalProdukTerjual, fileName, rows };
 }
 
+export type ParsedSalesFile =
+  | { source: "majoo"; sales: ParsedSalesImport }
+  | ({ source: "runchise" } & ParsedRunchiseImport);
+
 /** Reads a File (from an <input type="file">) and parses it as a
- * Majoo sales report, entirely client-side. */
-export async function parseSalesReportFile(file: File): Promise<ParsedSalesImport> {
+ * Runchise or Majoo sales report, entirely client-side. */
+export async function parseSalesReportFile(file: File): Promise<ParsedSalesFile> {
   const [buffer, XLSX] = await Promise.all([file.arrayBuffer(), import("xlsx")]);
   const workbook = XLSX.read(buffer, { type: "array" });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: null });
-  return parseMajooSalesReport(file.name, rows);
+  if (isRunchiseReport(rows)) {
+    const parsed = parseRunchiseSalesReport(file.name, rows);
+    assertPeriodFinished(parsed.sales.periodEnd, [
+      workbook.Props?.CreatedDate,
+      new Date(file.lastModified),
+    ]);
+    return { source: "runchise", ...parsed };
+  }
+  return { source: "majoo", sales: parseMajooSalesReport(file.name, rows) };
 }
 
 /** Links an unmatched Majoo product name to an existing product by

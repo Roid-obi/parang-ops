@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { AccountRole } from "@prisma/client";
+import { AccountRole, AccountTask } from "@prisma/client";
 import prisma from "../prismaClient";
 import { hashToken, SESSION_IDLE_MS, SESSION_TOUCH_MS } from "../utils/session";
 
@@ -9,6 +9,7 @@ export interface AuthContext {
   username: string;
   displayName: string;
   role: AccountRole;
+  tasks: AccountTask[];
   staffId: string | null;
   mustChangePassword: boolean;
 }
@@ -90,6 +91,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       username: account.username,
       displayName: account.displayName,
       role: account.role,
+      tasks: account.tasks,
       staffId: account.staffId,
       mustChangePassword: account.mustChangePassword,
     };
@@ -112,6 +114,17 @@ export function requirePasswordChanged(req: Request, res: Response, next: NextFu
     });
   }
   next();
+}
+
+/** After requireAuth: everyone may read, only the listed roles may change.
+ * `/reset` empties a whole list, so it is for the owner alone. */
+export function restrictWrites(...roles: AccountRole[]) {
+  const forRoles = requireRole(...roles);
+  const forOwner = requireRole("OWNER");
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === "GET" || req.method === "HEAD") return next();
+    return (/^\/reset\/?$/i.test(req.path) ? forOwner : forRoles)(req, res, next);
+  };
 }
 
 /** After requireAuth: only the listed roles pass; everyone else gets 403. */

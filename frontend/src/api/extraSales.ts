@@ -1,4 +1,6 @@
 import { API_URL } from "./config";
+import { StockPosting } from "../utils/stockPosting";
+import { isRunchiseReport } from "./runchiseReport";
 import { parseIndonesianPeriod } from "./salesImports";
 import {
   ExtraSalesImportDetail,
@@ -28,18 +30,20 @@ export async function fetchExtraSalesImportById(id: string): Promise<ExtraSalesI
   return handleResponse(res);
 }
 
-export async function createExtraSalesImport(parsed: ParsedExtraSalesImport): Promise<void> {
+export async function createExtraSalesImport(
+  parsed: ParsedExtraSalesImport
+): Promise<{ stockPosting: StockPosting }> {
   const res = await fetch(BASE_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(parsed),
   });
-  await handleResponse(res);
+  return handleResponse(res);
 }
 
 /** Deducts stock for every imported Sub Ekstra row that's mapped but
  * not deducted yet — across all periods (older imports included). */
-export async function postPendingExtraSales(): Promise<{ posted: number; unmatched: number }> {
+export async function postPendingExtraSales(): Promise<StockPosting> {
   const res = await fetch(`${BASE_URL}/post-pending`, { method: "POST" });
   return handleResponse(res);
 }
@@ -199,5 +203,8 @@ export async function parseSubExtraReportFile(file: File): Promise<ParsedExtraSa
   const workbook = XLSX.read(buffer, { type: "array" });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: null });
+  if (isRunchiseReport(rows)) {
+    throw new Error("This is a Runchise file. Import it in Sales Log: its options show up here automatically.");
+  }
   return parseMajooSubExtraReport(file.name, rows);
 }

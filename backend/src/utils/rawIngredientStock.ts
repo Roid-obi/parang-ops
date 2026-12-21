@@ -84,10 +84,11 @@ export async function applyAdjustment(
   const ingredient = await tx.rawIngredient.findUnique({ where: { id: rawIngredientId } });
   if (!ingredient) throw new Error("Ingredient not found");
 
-  const currentUnitCost = unitCostOf(ingredient);
-  const costDelta = Math.round(currentUnitCost * params.quantityDelta);
+  // Stock can't go below 0, and the event records what really changed.
+  const quantityDelta = Math.max(-ingredient.stok, params.quantityDelta);
+  const costDelta = Math.round(unitCostOf(ingredient) * quantityDelta);
 
-  const newStok = Math.max(0, ingredient.stok + params.quantityDelta);
+  const newStok = ingredient.stok + quantityDelta;
   const newHargaBeli = Math.max(0, (ingredient.hargaBeli ?? 0) + costDelta);
   const newStatus = deriveStockStatus(
     newStok,
@@ -104,7 +105,7 @@ export async function applyAdjustment(
       data: {
         rawIngredientId,
         type: StockEventType.ADJUSTMENT,
-        quantityDelta: params.quantityDelta,
+        quantityDelta,
         costDelta,
         note: params.note || null,
         recordedBy: params.recordedBy,

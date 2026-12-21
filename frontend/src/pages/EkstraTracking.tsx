@@ -24,8 +24,10 @@ import {
   fetchExtraSalesImportById,
   fetchExtraSalesImports,
 } from "../api/extraSales";
+import { isRunchiseImport } from "../api/salesImports";
 import { ExtraSalesImportDetail, ExtraSalesImportSummary, ExtraSalesRow } from "../types/extraSales";
 import { DatabaseTab } from "../types/navigation";
+import { formatPeriodLabel } from "../utils/periodLabel";
 import { useRefreshOnShow } from "../context/PageActivityContext";
 
 function formatRupiah(value: number) {
@@ -50,22 +52,12 @@ function formatQuantity(value: number, unit: string) {
   return base;
 }
 
-function formatPeriodLabel(startIso: string, endIso: string) {
-  const start = new Date(startIso);
-  const end = new Date(endIso);
-  const sameMonth = start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear();
-  if (sameMonth) {
-    return start.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
-  }
-  return `${start.toLocaleDateString("en-GB", { day: "2-digit", month: "short" })} – ${end.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}`;
-}
-
 const EXPORT_COLUMNS: ExportColumn[] = [
   { header: "Ekstra", key: "ekstra" },
   { header: "Sub Ekstra", key: "subEkstra" },
-  { header: "Jumlah", key: "jumlah" },
-  { header: "Penjualan (Rp)", key: "salesRp" },
-  { header: "HPP", key: "hpp" },
+  { header: "Jumlah", key: "jumlah", kind: "number", total: true },
+  { header: "Penjualan (Rp)", key: "salesRp", kind: "rupiah", total: true },
+  { header: "HPP (Rp)", key: "hpp", kind: "rupiah", total: true },
   { header: "Resep (Product)", key: "resep" },
   { header: "Pemakaian Bahan", key: "bahan" },
 ];
@@ -215,8 +207,8 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
     if (!metrics) return [];
     return [
       { label: "Total Options Picked", value: metrics.totalQty.toLocaleString("id-ID") },
-      { label: "Ekstra Sales", value: formatRupiah(metrics.totalSales) },
-      { label: "Ekstra HPP", value: formatRupiah(metrics.totalHpp) },
+      { label: "Ekstra Sales", value: metrics.totalSales },
+      { label: "Ekstra HPP", value: metrics.totalHpp },
     ];
   }
 
@@ -245,7 +237,7 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
   async function handleDeleteImport() {
     if (!detail) return;
     const confirmed = window.confirm(
-      `Delete the imported Ekstra data for ${formatPeriodLabel(detail.periodStart, detail.periodEnd)}? The stock its options deducted will be given back. This can't be undone, and that period can be re-imported afterward. Option mappings are kept.`
+      `Delete the imported Ekstra data for ${formatPeriodLabel(detail.periodStart, detail.periodEnd)}? The stock its options deducted will be given back.${isRunchiseImport(detail.id) ? " Its products in Sales Log are deleted too, because both came from one Runchise file." : ""} This can't be undone, and that period can be re-imported afterward. Option mappings are kept.`
     );
     if (!confirmed) return;
     try {
@@ -335,7 +327,8 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
         ) : imports.length === 0 ? (
           <div className="bg-white rounded-lg border border-parang-outline/30 p-10 text-center">
             <p className="text-sm text-parang-subtle mb-4">
-              No Ekstra data imported yet. Upload Majoo's "Laporan Penjualan Sub Ekstra (Rangkuman)"
+              No Ekstra data imported yet. Options from a Runchise file imported in Sales Log show up
+              here by themselves. For Majoo, upload its "Laporan Penjualan Sub Ekstra (Rangkuman)"
               export to get started.
             </p>
             <button
@@ -401,7 +394,7 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
 
             <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-4 items-start">
               {/* Ekstra groups — one card per group, like Majoo's list */}
-              <div className="space-y-4">
+              <div className="min-w-0 space-y-4">
                 {groups.length === 0 && (
                   <p className="text-sm text-parang-subtle bg-white rounded-lg border border-parang-outline/30 px-6 py-6">
                     No options match "{search}".
@@ -425,15 +418,15 @@ export default function EkstraTrackingPage(_props: EkstraTrackingPageProps) {
                     </div>
 
                     <div className="overflow-x-auto">
-                    <table className="w-full table-fixed text-sm min-w-[720px] lg:min-w-0">
+                    <table className="w-full table-fixed text-sm min-w-[720px]">
                       <thead>
                         <tr className="bg-info-container/40 text-[11px] font-semibold uppercase tracking-wide text-parang-subtle text-left">
-                          <th className="px-5 py-2 w-[24%]">Sub Ekstra</th>
-                          <th className="px-3 py-2 w-[26%]">Share in group</th>
+                          <th className="px-5 py-2 w-[36%]">Sub Ekstra</th>
+                          <th className="px-3 py-2 w-[18%]">Share in group</th>
                           <th className="px-3 py-2 text-right w-[10%]">Jumlah</th>
                           <th className="px-3 py-2 text-right w-[14%]">Penjualan</th>
-                          <th className="px-3 py-2 text-right w-[12%]">HPP</th>
-                          <th className="px-5 py-2 w-[14%]">Resep</th>
+                          <th className="px-3 py-2 text-right w-[10%]">HPP</th>
+                          <th className="px-5 py-2 w-[12%]">Resep</th>
                         </tr>
                       </thead>
                       <tbody>

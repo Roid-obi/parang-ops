@@ -69,7 +69,7 @@ export default function PurchaseDetailModal({
         ...(method && { paymentMethod: method }),
         ...(method === "CREDIT" && { isPaid: creditPaid }),
         // Only sent when changed, so a save doesn't re-upload the image.
-        ...(photo !== (purchase.receiptPhoto ?? "") && { receiptPhoto: photo || null }),
+        ...(photo !== (purchase.receiptPhoto ?? "") && { receiptPhoto: photo }),
       });
       onSaved();
       onClose();
@@ -163,7 +163,7 @@ export default function PurchaseDetailModal({
                       Utang ini sudah lunas
                     </label>
                   )}
-                  <ReceiptPhotoField value={photo} onChange={setPhoto} />
+                  <ReceiptPhotoField value={photo} onChange={setPhoto} saved={purchase.receiptPhoto ?? ""} />
                 </>
               ) : (
                 <>

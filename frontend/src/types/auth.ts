@@ -4,6 +4,26 @@ import { StaffPosition } from "./staff";
  * member's job title (StaffPosition). */
 export type AccountRole = "OWNER" | "ADMIN" | "OPS";
 
+/** What an account does in the work portals. An OPS account with tasks
+ * sees only those portals; OWNER and ADMIN may open all of them. */
+export type AccountTask = "PURCHASING" | "RECEIVING" | "REPACK" | "PREP" | "SUPERVISOR";
+
+export const TASK_LABELS: Record<AccountTask, string> = {
+  PURCHASING: "Belanja",
+  RECEIVING: "Terima barang",
+  REPACK: "Repack",
+  PREP: "Prep",
+  SUPERVISOR: "Cek harian (TL)",
+};
+
+export const TASK_DESCRIPTIONS: Record<AccountTask, string> = {
+  PURCHASING: "Mencatat nota. Melihat harga beli, tidak melihat penjualan.",
+  RECEIVING: "Menghitung barang datang. Stok bertambah di sini.",
+  REPACK: "Mengubah bahan mentah jadi bungkus. Tanpa harga.",
+  PREP: "Membuat bahan setengah matang. Tanpa harga.",
+  SUPERVISOR: "Memeriksa catatan tim, membatalkan dengan alasan, opname, dan waste.",
+};
+
 export const ROLE_LABELS: Record<AccountRole, string> = {
   OWNER: "Owner",
   ADMIN: "Admin",
@@ -31,6 +51,7 @@ export interface AuthUser {
   username: string;
   displayName: string;
   role: AccountRole;
+  tasks: AccountTask[];
   mustChangePassword: boolean;
   staff: LinkedStaff | null;
   session: { idleMinutes: number; maxHours: number };

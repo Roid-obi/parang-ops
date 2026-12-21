@@ -21,10 +21,8 @@ import IngredientDetailModal from "../components/IngredientDetailModal";
 import StockListDetailModal from "../components/StockListDetailModal";
 import StockStatusModal from "../components/StockStatusModal";
 import ResetConfirmModal from "../components/ResetConfirmModal";
-import NewPurchaseModal from "../components/NewPurchaseModal";
 import PurchaseHistory from "../components/purchases/PurchaseHistory";
 import SegmentedToggle from "../components/SegmentedToggle";
-import NewPackedStockModal from "../components/NewPackedStockModal";
 import RepackedStockCard from "../components/RepackedStockCard";
 import PackedStockDetailModal from "../components/PackedStockDetailModal";
 import ExportMenu from "../components/ExportMenu";
@@ -79,17 +77,19 @@ function countActiveFilters(filters: FilterState): number {
 /* ------------------------------------------------------------------ */
 
 const STOCK_LIST_EXPORT_COLUMNS: ExportColumn[] = [
-  { header: "Inventory Type", key: "category" },
-  { header: "Category", key: "subCategory" },
-  { header: "Item Name", key: "itemName" },
-  { header: "Stock Planned", key: "stockPlanned" },
-  { header: "Actual Stock", key: "actualStock" },
-  { header: "Trigger Level", key: "triggerLevel" },
-  { header: "Ref. Cost/Base Unit (IDR)", key: "referenceCost" },
-  { header: "Current Cost/Base Unit (IDR)", key: "currentCost" },
-  { header: "Total Value (IDR)", key: "totalValue" },
+  { header: "Jenis", key: "category" },
+  { header: "Kategori", key: "subCategory" },
+  { header: "Nama Barang", key: "itemName" },
+  { header: "Stok", key: "actualStock", kind: "number" },
+  { header: "Satuan", key: "unit" },
+  { header: "Batas Minimum", key: "triggerLevel" },
+  { header: "Harga Rencana/Satuan (Rp)", key: "referenceCost", kind: "number" },
+  { header: "Harga Rata-rata/Satuan (Rp)", key: "currentCost", kind: "number" },
+  { header: "Nilai Stok (Rp)", key: "stockValue", kind: "rupiah", total: true },
+  { header: "Rencana Stok", key: "stockPlanned" },
+  { header: "Nilai Rencana (Rp)", key: "plannedValue", kind: "rupiah", total: true },
   { header: "Supplier", key: "supplier" },
-  { header: "Contact", key: "contact" },
+  { header: "Kontak", key: "contact" },
 ];
 
 function toStockListExportRow(i: RawIngredient) {
@@ -99,78 +99,71 @@ function toStockListExportRow(i: RawIngredient) {
     subCategory: i.inventoryCategory?.name || "—",
     itemName: i.namaBahan,
     stockPlanned: `${i.stockPlanned} ${i.planningUnit || i.satuan}`,
-    actualStock: `${i.stok} ${i.satuan}`,
+    actualStock: i.stok,
+    unit: i.satuan,
     triggerLevel: `${i.lowStockThreshold} ${i.lowStockThresholdUnit === "BASE" ? i.satuan : i.planningUnit || i.satuan}`,
-    referenceCost: i.referenceCostPerBaseUnit
-      ? `${formatUnitCost(i.referenceCostPerBaseUnit)} / ${i.satuan}`
-      : "—",
-    currentCost: i.currentCostPerBaseUnit
-      ? `${formatUnitCost(i.currentCostPerBaseUnit)} / ${i.satuan}`
-      : "—",
-    totalValue: i.pricePerUnit
-      ? Math.round(i.stockPlanned * i.pricePerUnit).toLocaleString("id-ID")
-      : "—",
+    referenceCost: i.referenceCostPerBaseUnit || "—",
+    currentCost: i.currentCostPerBaseUnit || "—",
+    stockValue: i.stok > 0 ? (i.hargaBeli ?? 0) : 0,
+    plannedValue: i.pricePerUnit ? Math.round(i.stockPlanned * i.pricePerUnit) : "—",
     supplier: supplierInfo.name || "—",
     contact: supplierInfo.contactPerson || "—",
   };
 }
 
 const PURCHASE_EXPORT_COLUMNS: ExportColumn[] = [
-  { header: "Category", key: "category" },
-  { header: "Sub-Category", key: "subCategory" },
-  { header: "Item Name", key: "itemName" },
-  { header: "Actual Stock", key: "actualStock" },
+  { header: "Kategori", key: "category" },
+  { header: "Nama Barang", key: "itemName" },
+  { header: "Stok", key: "actualStock", kind: "number" },
+  { header: "Satuan", key: "unit" },
   { header: "Status", key: "status" },
-  { header: "Avg Cost/Unit (IDR)", key: "avgCost" },
+  { header: "Harga Rata-rata/Satuan (Rp)", key: "avgCost", kind: "number" },
+  { header: "Nilai Stok (Rp)", key: "stockValue", kind: "rupiah", total: true },
   { header: "Supplier", key: "supplier" },
-  { header: "Last Purchase Date", key: "lastPurchaseDate" },
-  { header: "Last Purchased By", key: "lastPurchasedBy" },
+  { header: "Pembelian Terakhir", key: "lastPurchaseDate", kind: "date" },
+  { header: "Dibeli Oleh", key: "lastPurchasedBy" },
 ];
 
 function toPurchaseExportRow(i: RawIngredient) {
   return {
-    category: i.stockCategory || "—",
-    subCategory: i.subKategori || "—",
+    category: i.inventoryCategory?.name || "—",
     itemName: i.namaBahan,
-    actualStock: `${i.stok} ${i.satuan}`,
+    actualStock: i.stok,
+    unit: i.satuan,
     status: STOCK_TIER_LABELS[
       deriveStockTier(i.stok, comparableLowStockThreshold(i.lowStockThreshold, i))
     ],
-    avgCost:
-      i.hargaBeli && i.stok > 0
-        ? Math.round(i.hargaBeli / i.stok).toLocaleString("id-ID")
-        : "—",
+    avgCost: i.hargaBeli && i.stok > 0 ? i.hargaBeli / i.stok : "—",
+    stockValue: i.stok > 0 ? (i.hargaBeli ?? 0) : 0,
     supplier: i.supplier || "—",
-    lastPurchaseDate: i.tanggalBeli
-      ? new Date(i.tanggalBeli).toLocaleDateString("en-GB")
-      : "—",
+    lastPurchaseDate: i.tanggalBeli ?? "",
     lastPurchasedBy: i.dibeliOleh || "—",
   };
 }
 
 const PACKED_EXPORT_COLUMNS: ExportColumn[] = [
-  { header: "Pack Name", key: "packName" },
-  { header: "Source Ingredient", key: "sourceIngredient" },
-  { header: "Category", key: "category" },
-  { header: "Sub-Category", key: "subCategory" },
-  { header: "Weight per Pack", key: "weightPerPack" },
-  { header: "Stock Qty (packs)", key: "stockQty" },
-  { header: "Total Weight", key: "totalWeight" },
-  { header: "Packed By", key: "packedBy" },
-  { header: "Packed At", key: "packedAt" },
+  { header: "Nama Pack", key: "packName" },
+  { header: "Bahan Asal", key: "sourceIngredient" },
+  { header: "Stok (pack)", key: "stockQty", kind: "number", total: true },
+  { header: "Isi per Pack", key: "weightPerPack", kind: "number" },
+  { header: "Total Isi", key: "totalWeight", kind: "number" },
+  { header: "Satuan", key: "unit" },
+  { header: "Nilai (Rp)", key: "value", kind: "rupiah", total: true },
+  { header: "Dikemas Oleh", key: "packedBy" },
+  { header: "Tanggal Kemas", key: "packedAt", kind: "date" },
 ];
 
 function toPackedExportRow(p: PackedStock) {
   return {
     packName: p.packName,
     sourceIngredient: p.sourceIngredient?.namaBahan || "—",
-    category: p.sourceIngredient?.stockCategory || "—",
-    subCategory: p.sourceIngredient?.subKategori || "—",
-    weightPerPack: `${p.weightPerPack} ${p.weightUnit}`,
     stockQty: p.stok,
-    totalWeight: `${(p.stok * p.weightPerPack).toLocaleString("id-ID")} ${p.weightUnit}`,
+    weightPerPack: p.weightPerPack,
+    totalWeight: p.stok * p.weightPerPack,
+    unit: p.weightUnit,
+    value: Math.round(p.stok * (p.costPerPack ?? 0)),
     packedBy: p.packedBy,
-    packedAt: new Date(p.packedAt).toLocaleDateString("en-GB"),
+    packedAt: p.packedAt,
   };
 }
 
@@ -219,13 +212,13 @@ export default function RawIngredientsPage({
 
             <main className="page-main flex-1 min-w-0 animate-fade-in-up">
               {tab === "stock-list" && (
-                <StockListTab tab={tab} onSwitchTab={switchTab} onOpenStatus={() => setStatusModalOpen(true)} />
+                <StockListTab tab={tab} onSwitchTab={switchTab} onOpenStatus={() => setStatusModalOpen(true)} onNavigateTab={onNavigateTab} />
               )}
               {tab === "stock-purchase" && (
-                <StockPurchaseTab tab={tab} onSwitchTab={switchTab} onOpenStatus={() => setStatusModalOpen(true)} />
+                <StockPurchaseTab tab={tab} onSwitchTab={switchTab} onOpenStatus={() => setStatusModalOpen(true)} onNavigateTab={onNavigateTab} />
               )}
               {tab === "repacked-stock" && (
-                <RepackedStockTab tab={tab} onSwitchTab={switchTab} onOpenStatus={() => setStatusModalOpen(true)} />
+                <RepackedStockTab tab={tab} onSwitchTab={switchTab} onOpenStatus={() => setStatusModalOpen(true)} onNavigateTab={onNavigateTab} />
               )}
             </main>
 
@@ -238,6 +231,7 @@ export default function RawIngredientsPage({
         tab: StockDatabaseTab;
         onSwitchTab: (next: StockDatabaseTab) => void;
         onOpenStatus: () => void;
+        onNavigateTab: (page: DatabaseTab) => void;
       }
 
       /* ------------------------------------------------------------------ */
@@ -347,7 +341,7 @@ export default function RawIngredientsPage({
           const all = await fetchAllIngredients(search, filters);
           exportToPdf(
             "stock-list",
-            "Stock List — Export",
+            "Daftar Stok",
             STOCK_LIST_EXPORT_COLUMNS,
             all.map(toStockListExportRow)
           );
@@ -623,7 +617,7 @@ export default function RawIngredientsPage({
     /* an existing Stock List item.                                        */
     /* ------------------------------------------------------------------ */
 
-    function StockPurchaseTab({ onOpenStatus }: TabProps) {
+    function StockPurchaseTab({ onOpenStatus, onNavigateTab }: TabProps) {
       const [ingredients, setIngredients] = useState<RawIngredient[]>([]);
       const [search, setSearch] = useState("");
       const debouncedSearch = useDebouncedValue(search);
@@ -631,9 +625,7 @@ export default function RawIngredientsPage({
       const [viewingIngredient, setViewingIngredient] = useState<RawIngredient | null>(null);
       const [editingIngredient, setEditingIngredient] = useState<RawIngredient | null>(null);
       const [editModalOpen, setEditModalOpen] = useState(false);
-      const [newPurchaseOpen, setNewPurchaseOpen] = useState(false);
       const [view, setView] = useState<"items" | "history">("items");
-      const [historyVersion, setHistoryVersion] = useState(0);
       const [resetModalOpen, setResetModalOpen] = useState(false);
 
       const [filters, setFilters] = useState<PurchaseFilterState>(EMPTY_PURCHASE_FILTERS);
@@ -699,7 +691,7 @@ export default function RawIngredientsPage({
         const all = await fetchAllIngredientsForPurchase(filters, search);
         exportToPdf(
           "stock-purchase",
-          "Stock Purchase — Export",
+          "Stok & Pembelian Terakhir",
           PURCHASE_EXPORT_COLUMNS,
           all.map(toPurchaseExportRow)
         );
@@ -784,13 +776,13 @@ export default function RawIngredientsPage({
                 {view === "items" && (
                   <ExportMenu onExportExcel={handleExportExcel} onExportPdf={handleExportPdf} />
                 )}
-                <button
-                  onClick={() => setNewPurchaseOpen(true)}
-                  className="flex items-center gap-2 px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep"
-                >
-                  <Plus className="w-4 h-4" />
-                  New Item
-                </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab("belanja")}
+                className="flex items-center gap-2 px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep"
+              >
+                Catat di portal Pembelian
+              </button>
               </div>
             </div>
           </PageHeader>
@@ -807,7 +799,7 @@ export default function RawIngredientsPage({
         </div>
 
         {view === "history" ? (
-          <PurchaseHistory search={debouncedSearch} refreshKey={historyVersion} />
+          <PurchaseHistory search={debouncedSearch} />
         ) : loading && ingredients.length === 0 ? (
           <p className="text-sm text-parang-subtle">Loading stock purchase list...</p>
         ) : ingredients.length === 0 ? (
@@ -849,15 +841,6 @@ export default function RawIngredientsPage({
             onSaved={() => load()}
           />
         )}
-        {newPurchaseOpen && (
-          <NewPurchaseModal
-            onClose={() => setNewPurchaseOpen(false)}
-            onSaved={() => {
-              load();
-              setHistoryVersion((v) => v + 1);
-            }}
-          />
-        )}
         {resetModalOpen && (
           <ResetConfirmModal
             title="Reset Stock Purchase"
@@ -876,7 +859,7 @@ export default function RawIngredientsPage({
   /* Repacked Stock — card grid, New Packed Item.                       */
   /* ------------------------------------------------------------------ */
 
-  function RepackedStockTab({ onOpenStatus }: TabProps) {
+  function RepackedStockTab({ onOpenStatus, onNavigateTab }: TabProps) {
     const [items, setItems] = useState<PackedStock[]>([]);
     const [search, setSearch] = useState("");
     const debouncedSearch = useDebouncedValue(search);
@@ -884,7 +867,6 @@ export default function RawIngredientsPage({
     const [totalPages, setTotalPages] = useState(1);
     const [total, setTotal] = useState(0);
     const [loading, setLoading] = useState(true);
-    const [newModalOpen, setNewModalOpen] = useState(false);
     const [viewingItem, setViewingItem] = useState<PackedStock | null>(null);
 
     const load = useCallback(async () => {
@@ -997,11 +979,11 @@ export default function RawIngredientsPage({
               </button>
               <ExportMenu onExportExcel={handleExportExcel} onExportPdf={handleExportPdf} />
               <button
-                onClick={() => setNewModalOpen(true)}
+                type="button"
+                onClick={() => onNavigateTab("kerja-repack")}
                 className="flex items-center gap-2 px-4 py-2 rounded-md bg-accent-primary text-white text-sm font-medium hover:bg-accent-primaryDeep"
               >
-                <Plus className="w-4 h-4" />
-                New Packed Item
+                Catat di portal Repack
               </button>
             </div>
           </div>
@@ -1038,9 +1020,6 @@ export default function RawIngredientsPage({
           }}
           onDelete={handleDelete}
         />
-      )}
-      {newModalOpen && (
-        <NewPackedStockModal onClose={() => setNewModalOpen(false)} onSaved={() => load()} />
       )}
     </>
   );

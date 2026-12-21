@@ -22,11 +22,13 @@ import {
   fetchSalesImports,
   fetchSalesImportById,
   deleteSalesImport,
+  isRunchiseImport,
   postPendingSales,
 } from "../api/salesImports";
 import { SalesImportDetail, SalesImportRow, SalesImportSummary } from "../types/salesImport";
 import StockPostingBanner from "../components/StockPostingBanner";
 import { DatabaseTab } from "../types/navigation";
+import { formatPeriodLabel } from "../utils/periodLabel";
 import { useRefreshOnShow } from "../context/PageActivityContext";
 
 function formatRupiah(value: number) {
@@ -53,39 +55,43 @@ function formatPercent(v: number) {
   return `${(v * 100).toFixed(1)}%`;
 }
 
-function formatPeriodLabel(startIso: string, endIso: string) {
-  const start = new Date(startIso);
-  const end = new Date(endIso);
-  const sameMonth = start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear();
-  if (sameMonth) {
-    return start.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
-  }
-  return `${start.toLocaleDateString("en-GB", { day: "2-digit", month: "short" })} – ${end.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}`;
+/** Always both dates: "December 2026" would hide that a week is missing. */
+function formatExactPeriod(startIso: string, endIso: string) {
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleDateString("id-ID", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      timeZone: "Asia/Jakarta",
+    });
+  return `${fmt(startIso)} s.d. ${fmt(endIso)}`;
 }
 
 const EXPORT_COLUMNS: ExportColumn[] = [
   { header: "Produk", key: "produk" },
   { header: "Kategori", key: "kategori" },
-  { header: "Jumlah Terjual (pcs)", key: "qtyPcs" },
-  { header: "Jumlah Terjual (%)", key: "qtyPercent" },
-  { header: "Penjualan (Rp)", key: "salesRp" },
-  { header: "Penjualan (%)", key: "salesPercent" },
-  { header: "HPP", key: "hpp" },
-  { header: "Jumlah Refund (pcs)", key: "refundPcs" },
-  { header: "Jumlah Refund (Rp)", key: "refundRp" },
+  { header: "Jumlah Terjual (pcs)", key: "qtyPcs", kind: "number", total: true },
+  { header: "Jumlah Terjual (%)", key: "qtyPercent", kind: "percent" },
+  { header: "Penjualan (Rp)", key: "salesRp", kind: "rupiah", total: true },
+  { header: "Penjualan (%)", key: "salesPercent", kind: "percent" },
+  { header: "HPP (Rp)", key: "hpp", kind: "rupiah", total: true },
+  { header: "Jumlah Refund (pcs)", key: "refundPcs", kind: "number", total: true },
+  { header: "Jumlah Refund (Rp)", key: "refundRp", kind: "rupiah", total: true },
+  { header: "Laba Kotor (Rp)", key: "grossProfit", kind: "rupiah", total: true },
 ];
 
 function toExportRow(r: SalesImportRow) {
   return {
     produk: r.productName,
-    kategori: r.category || "—",
+    kategori: r.productCategory || r.category || "—",
     qtyPcs: r.quantitySold,
-    qtyPercent: formatPercent(r.quantitySoldPercent),
+    qtyPercent: r.quantitySoldPercent,
     salesRp: r.salesRp,
-    salesPercent: formatPercent(r.salesPercent),
+    salesPercent: r.salesPercent,
     hpp: r.hpp,
     refundPcs: r.refundQty,
     refundRp: r.refundRp,
+    grossProfit: r.grossProfitRp,
   };
 }
 
@@ -185,12 +191,13 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
   const metrics = useMemo(() => {
     if (!detail) return null;
     const totalSales = detail.rows.reduce((sum, r) => sum + r.salesRp, 0);
-    const totalHpp = detail.rows.reduce((sum, r) => sum + r.hpp, 0);
+    const totalHpp = detail.rows.reduce((sum, r) => sum + r.hpp, 0) + detail.optionsHpp;
     const totalRefundRp = detail.rows.reduce((sum, r) => sum + r.refundRp, 0);
     const totalRefundQty = detail.rows.reduce((sum, r) => sum + r.refundQty, 0);
-    const netIncome = totalSales - totalHpp;
-    const cogsRatio = totalSales > 0 ? (totalHpp / totalSales) * 100 : 0;
-    const grossProfit = detail.rows.reduce((sum, r) => sum + r.grossProfitRp, 0);
+    const netSales = totalSales - totalRefundRp;
+    const cogsRatio = netSales > 0 ? (totalHpp / netSales) * 100 : 0;
+    const grossProfit =
+      detail.rows.reduce((sum, r) => sum + r.grossProfitRp, 0) - detail.optionsHpp;
 
     const byQtyPercent = [...detail.rows].sort((a, b) => b.quantitySoldPercent - a.quantitySoldPercent).slice(0, 5);
     const byQty = [...detail.rows].sort((a, b) => b.quantitySold - a.quantitySold).slice(0, 5);
@@ -199,7 +206,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
       .sort((a, b) => b.refundRp - a.refundRp)
       .slice(0, 5);
 
-    return { totalSales, totalHpp, totalRefundRp, totalRefundQty, netIncome, cogsRatio, grossProfit, byQtyPercent, byQty, byRefund };
+    return { totalSales, totalHpp, totalRefundRp, totalRefundQty, netSales, cogsRatio, grossProfit, byQtyPercent, byQty, byRefund };
   }, [detail]);
 
   const filteredRows = useMemo(() => {
@@ -224,18 +231,26 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
     return [...imports]
       .sort((a, b) => new Date(a.periodStart).getTime() - new Date(b.periodStart).getTime())
       .map((imp) => ({
-        label: new Date(imp.periodStart).toLocaleDateString("en-GB", { month: "short", year: "2-digit" }),
+        label: formatPeriodLabel(imp.periodStart, imp.periodEnd),
         value: imp.totalPenjualan,
       }));
   }, [imports]);
 
   function buildSummaryLines() {
-    if (!metrics) return [];
+    if (!metrics || !detail) return [];
     return [
-      { label: "Net Income", value: formatRupiah(metrics.netIncome) },
-      { label: "Total HPP", value: formatRupiah(metrics.totalHpp) },
-      { label: "Jumlah Refund (Rp)", value: formatRupiah(metrics.totalRefundRp) },
-      { label: "Laba Kotor", value: formatRupiah(metrics.grossProfit) },
+      { label: "Periode", value: formatExactPeriod(detail.periodStart, detail.periodEnd) },
+      { label: "Penjualan", value: metrics.totalSales },
+      { label: "Refund", value: metrics.totalRefundRp },
+      { label: "Penjualan Bersih", value: metrics.netSales },
+      ...(detail.optionsHpp > 0
+        ? [
+            { label: "HPP produk", value: metrics.totalHpp - detail.optionsHpp },
+            { label: "HPP pilihan (beans, es, dll.; tidak ada di tabel)", value: detail.optionsHpp },
+          ]
+        : []),
+      { label: "HPP", value: metrics.totalHpp },
+      { label: "Laba Kotor (belum dikurangi gaji, sewa, dll.)", value: metrics.grossProfit },
     ];
   }
 
@@ -264,7 +279,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
   async function handleDeleteImport() {
     if (!detail) return;
     const confirmed = window.confirm(
-      `Delete the imported data for ${formatPeriodLabel(detail.periodStart, detail.periodEnd)}? The stock its sales deducted will be given back. This can't be undone, and that period can be re-imported afterward.`
+      `Delete the imported data for ${formatPeriodLabel(detail.periodStart, detail.periodEnd)}? The stock its sales deducted will be given back.${isRunchiseImport(detail.id) ? " Its options in Ekstra Tracking are deleted too, because both came from one Runchise file." : ""} This can't be undone, and that period can be re-imported afterward.`
     );
     if (!confirmed) return;
     try {
@@ -352,8 +367,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
         ) : imports.length === 0 ? (
           <div className="bg-white rounded-lg border border-parang-outline/30 p-10 text-center">
             <p className="text-sm text-parang-subtle mb-4">
-              No sales data imported yet. Upload Majoo's monthly "Laporan Penjualan Produk" export
-              to get started.
+              No sales data imported yet. Upload Runchise's "Daftar Penjualan" export to get started.
             </p>
             <button
               onClick={() => setImportModalOpen(true)}
@@ -393,9 +407,9 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
               <div className="bg-white rounded-lg border border-parang-outline/30 shadow-sm p-4">
                 <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-parang-subtle mb-2">
                   <Wallet className="w-3.5 h-3.5" />
-                  Net Income
+                  Penjualan Bersih
                 </p>
-                <p className="text-xl font-bold text-parang-text">{formatRupiah(metrics.netIncome)}</p>
+                <p className="text-xl font-bold text-parang-text">{formatRupiah(metrics.netSales)}</p>
               </div>
 
               <div className="bg-white rounded-lg border border-parang-outline/30 shadow-sm p-4">
@@ -437,7 +451,7 @@ export default function SalesLogPage({ onNavigateTab }: SalesLogPageProps) {
                 </p>
                 <p className="text-xl font-bold text-parang-text">{metrics.cogsRatio.toFixed(1)}%</p>
                 <p className="text-[11px] text-parang-subtle mt-1">
-                  {metrics.totalHpp === 0 ? "Majoo isn't reporting HPP for this period" : "of total sales"}
+                  {metrics.totalHpp === 0 ? "no recipe cost for this period yet" : "of net sales"}
                 </p>
               </div>
             </div>
