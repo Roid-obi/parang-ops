@@ -79,3 +79,12 @@ export async function attachNestedPrepCosts(db: Db, roots: any[]): Promise<void>
 
   for (const line of lines) line.sourcePrepItemCosts = costOf(line.sourcePrepItemId);
 }
+
+/** Rp per base unit of a Prep Item, from its recipe at Stock List purchase
+ * prices — the same figure the Products page shows. */
+export async function plannedPrepUnitCost(db: Db, prepItemId: string): Promise<number> {
+  const item = await db.prepItem.findUnique({ where: { id: prepItemId }, select: COST_TREE_SELECT });
+  if (!item) return 0;
+  await attachNestedPrepCosts(db, [item]);
+  return prepItemCosts(item).referenceCostPerBaseUnit;
+}

@@ -1,7 +1,14 @@
-import { Prisma, RawIngredient, RawIngredientCostGroup, IngredientSourceType } from "@prisma/client";
+import {
+  Prisma,
+  PreparedIngredient,
+  RawIngredient,
+  RawIngredientCostGroup,
+  IngredientSourceType,
+} from "@prisma/client";
 import { comparableLowStockThreshold, derivePrepStockHealth, deriveStockStatus } from "./stockStatus";
 import { unitCostOf, preparedUnitCostOf } from "./recipeCost";
 import { packedStockCosts, repackComposition } from "./costing";
+import { plannedPrepUnitCost } from "./nestedPrepCosts";
 import { baseUnitsPerPurchaseUnit } from "./purchaseUnit";
 import type { IsCounted } from "./countedStock";
 
@@ -133,6 +140,25 @@ async function rawUnitCost(tx: TxClient, raw: RawIngredient): Promise<number> {
   return (raw.pricePerUnit ?? 0) / baseUnitsPerPurchaseUnit(raw);
 }
 
+/** Rp per unit of prep stock. Stock without a value (made from goods that
+ * had none, or used up) is costed like its latest batch, then like its
+ * recipe at purchase prices. Only the sale's cost uses the stand-in: the
+ * stock value itself never gains Rupiah that were not on record. */
+async function prepUnitCost(tx: TxClient, prepared: PreparedIngredient): Promise<number> {
+  return (
+    preparedUnitCostOf(prepared) ||
+    (await lastPrepUnitCost(tx, prepared.id)) ||
+    (prepared.prepItemId ? await plannedPrepUnitCost(tx, prepared.prepItemId) : 0)
+  );
+}
+
+/** Rp per weight unit of a repacking run, with the same stand-in. */
+function packUnitCost(pack: PackForSale): number {
+  if (pack.costPerPack) return pack.costPerPack / pack.weightPerPack;
+  const { current, reference } = packedStockCosts(pack);
+  return current || reference;
+}
+
 /**
  * Applies a transaction's ingredient consumption by walking the
  * menu's recipe (MenuIngredient) and, per the dual-source framework,
@@ -217,10 +243,7 @@ export async function applyTransactionEffect(
     counted: boolean
   ) => {
     const { taken, missing } = takeFrom(pack.stok * pack.weightPerPack, quantity, counted);
-    const unitCost =
-      pack.costPerPack != null
-        ? pack.costPerPack / pack.weightPerPack
-        : packedStockCosts(pack).current;
+    const unitCost = packUnitCost(pack);
     if (taken > 0) {
       const left = pack.stok - taken / pack.weightPerPack;
       await tx.packedStock.update({
@@ -303,8 +326,7 @@ export async function applyTransactionEffect(
         consumed,
         isCounted("PREPARED", prepared.id)
       );
-      const unitCost =
-        preparedUnitCostOf(prepared) || (await lastPrepUnitCost(tx, prepared.id));
+      const unitCost = await prepUnitCost(tx, prepared);
       const costTaken =
         taken >= prepared.stok && taken > 0
           ? prepared.totalCostBasis

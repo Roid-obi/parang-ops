@@ -146,6 +146,36 @@ async function run() {
   check("HPP tidak berubah setelah harga naik", [(await detail()).hpp, (await detail()).grossProfitRp], [60000, 140000]);
   check("omzet Dashboard sudah dikurangi refund", (await must("GET", `/dashboard?month=${month}`)).kpi.revenue.value, 200000);
 
+  console.log("\n4b. Stok tanpa nilai memakai harga beli");
+  const lemon = await raw("Lemon");
+  await db.rawIngredient.update({ where: { id: lemon.id }, data: { stok: 500, hargaBeli: 0, pricePerUnit: 100 } });
+  const lemonPack = await must("POST", "/repacked-items", { name: `Lemon Pack ${tag}`, packSize: 5, packUnit: "gram", ingredients: [{ rawIngredientId: lemon.id, quantity: 5 }] });
+  const lemonPacks = await must("POST", "/packed-stocks", { repackedItemId: lemonPack.id, qty: 20, packedBy: "uji" });
+  const prepCategoryId = (await must("POST", "/prep-categories", { name: `Uji ${tag}` })).id;
+  const prepItem = (name, ingredients, outputQty) =>
+    must("POST", "/prep-items", { name: `${name} ${tag}`, prepCategoryId, outputQty, outputUnit: "ml", ingredients });
+  const juice = await prepItem("Lemon Juice", [{ sourceType: "RAW", rawIngredientId: lemon.id, quantity: 10 }], 20);
+  const syrup = await prepItem("Lemon Syrup", [{ sourceType: "PREP", sourcePrepItemId: juice.id, quantity: 10 }], 10);
+  const syrupStock = await db.preparedIngredient.findUnique({ where: { prepItemId: syrup.id } });
+  const setSyrup = (stok, totalCostBasis) => db.preparedIngredient.update({ where: { id: syrupStock.id }, data: { stok, totalCostBasis } });
+  const syrupLevel = async () => {
+    const r = await db.preparedIngredient.findUnique({ where: { id: syrupStock.id } });
+    return [r.stok, r.totalCostBasis];
+  };
+  await setSyrup(100, 0);
+  const syrupMenu = await menu("Lemon Prep", [{ sourceType: "PREPARED", ingredientId: syrupStock.id, quantity: 10 }]);
+  const packMenu = await menu("Lemon Bungkus", [{ sourceType: "REPACKED", ingredientId: lemonPack.id, quantity: 1 }]);
+  imp = await sell(day(-70), day(-69), [[syrupMenu, 2, 60000], [packMenu, 2, 60000]]);
+  check("prep berlapis tanpa nilai: 20 ml x Rp 50 menurut resep", await cogs(syrupMenu), 1000);
+  check("bungkus tanpa nilai: 2 x 5 g x Rp 100", await cogs(packMenu), 1000);
+  check("nilai stok tidak bertambah dari perkiraan", await syrupLevel(), [80, 0]);
+  await undo(imp);
+  check("impor dihapus: stok kembali tanpa nilai karangan", [...(await syrupLevel()), await packs(lemonPacks), ...(await stock(lemon))], [100, 0, 20, 400, 0]);
+  await setSyrup(100, 1000);
+  imp = await sell(day(-70), day(-69), [[syrupMenu, 2, 60000]]);
+  check("stok yang punya nilai tetap memakai nilainya sendiri", await cogs(syrupMenu), 200);
+  await undo(imp);
+
   console.log("\n5. Penjualan dan stok opname");
   const before = await sell(day(-20), day(-19), [[americano, 5, 125000]]);
   await count({ [kopi.id]: 800 });
